@@ -936,10 +936,9 @@ export function MaternalProfilePage() {
   const selectedAppointment = maternalRecord?.appointments?.find((appointment) => appointment.appointment_id === selectedAppointmentId)
   const appointmentVisit = selectedVitalVisit?.visit
   const appointmentPregnancy = selectedVitalVisit?.pregnancy ?? maternalRecord?.pregnancies?.find((pregnancy) => pregnancy.pregnancy_id === appointmentVisit?.pregnancy_id)
-  const appointmentSupplements = (maternalRecord?.supplements ?? []).filter((supplement) =>
-    (Boolean(appointmentVisit?.visit_id) && supplement.visit_id === appointmentVisit?.visit_id)
-    || (Boolean(appointmentPregnancy?.pregnancy_id) && supplement.pregnancy_id === appointmentPregnancy?.pregnancy_id)
-  )
+  // The profile prescription tab is the canonical mother-level list. Keep the
+  // drawer in sync with it, since existing prescriptions may not carry visit IDs.
+  const appointmentSupplements = maternalRecord?.supplements ?? []
   const latestVisit = getLatestPrenatalVisit(currentPregnancy)
   const localCdss = useMemo(() => {
     if (!latestVisit) return null

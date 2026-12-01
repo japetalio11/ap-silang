@@ -573,7 +573,7 @@ export function MaternalRegistrationModal({
                   <DateField id="estimatedDueDate" label="Est. Due Date (EDD)" value={values.estimatedDueDate} onChange={(date) => update("estimatedDueDate", date)} />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field id="heightCm" label="Maternal Height (cm)">
+                  <Field id="heightCm" label="Height (cm)">
                     <Input id="heightCm" type="number" inputMode="decimal" value={values.heightCm} onChange={(event) => update("heightCm", event.target.value)} placeholder="e.g. 152.5" className="h-8 bg-muted/70 text-xs dark:bg-muted/60" />
                   </Field>
                   <FormSelect id="pregnancyStatus" label="Pregnancy Status" value={values.pregnancyStatus} onChange={(value) => update("pregnancyStatus", value)} placeholder="Select status" options={["Active", "Delivered", "Miscarriage", "Stillbirth"].map((name) => ({ value: name.toLowerCase(), label: name }))} required error={errors.pregnancyStatus} />

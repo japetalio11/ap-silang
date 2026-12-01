@@ -69,6 +69,9 @@ export function CreateReferralModal({ open, onOpenChange, mothers, facilities, o
     const bActive = b.pregnancy_status?.toLowerCase() === "active" ? 1 : 0
     return bActive - aActive || new Date(b.lmp_date ?? 0).getTime() - new Date(a.lmp_date ?? 0).getTime()
   })[0]
+  const latestVisit = [...(selectedPregnancy?.prenatalVisits ?? [])].sort((a, b) =>
+    new Date(b.visit_date ?? 0).getTime() - new Date(a.visit_date ?? 0).getTime()
+  )[0]
   const destinationFacilities = facilities.filter((facility) => facility.facility_id !== originFacilityId)
 
   useEffect(() => {
@@ -77,6 +80,18 @@ export function CreateReferralModal({ open, onOpenChange, mothers, facilities, o
       setMotherSearchQuery("")
     }
   }, [open, initialMotherId])
+
+  useEffect(() => {
+    if (!open || !selectedMother) return
+    setClinicalValues((current) => ({
+      ...current,
+      temperature: latestVisit?.temperature_celsius == null ? "" : String(latestVisit.temperature_celsius),
+      pulse: latestVisit?.pulse_rate_bpm == null ? "" : String(latestVisit.pulse_rate_bpm),
+      bloodPressure: latestVisit?.bp_systolic == null && latestVisit?.bp_diastolic == null ? "" : `${latestVisit?.bp_systolic ?? "N/A"}/${latestVisit?.bp_diastolic ?? "N/A"}`,
+      weight: latestVisit?.weight_kg == null ? "" : String(latestVisit.weight_kg),
+      height: selectedPregnancy?.height_cm == null ? "" : String(selectedPregnancy.height_cm),
+    }))
+  }, [open, selectedMother?.mother_id, selectedPregnancy?.pregnancy_id, latestVisit?.visit_id])
 
   const getMotherFullName = (mother?: MaternalRecord | null) => {
     if (!mother) return ""
@@ -138,7 +153,6 @@ export function CreateReferralModal({ open, onOpenChange, mothers, facilities, o
       return
     }
 
-    const latestVisit = [...(selectedPregnancy.prenatalVisits ?? [])].sort((a, b) => new Date(b.visit_date ?? 0).getTime() - new Date(a.visit_date ?? 0).getTime())[0]
     const patientName = [selectedMother.user?.first_name, selectedMother.user?.middle_name, selectedMother.user?.last_name].filter(Boolean).join(" ") || "Not recorded"
     const bloodPressure = read("bloodPressure") || `${latestVisit?.bp_systolic ?? "N/A"}/${latestVisit?.bp_diastolic ?? "N/A"}`
     const reason = [
