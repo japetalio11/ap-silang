@@ -1,6 +1,6 @@
 import { StrictMode, useEffect } from "react"
 import { createRoot } from "react-dom/client"
-import { BrowserRouter, Routes, Route, useLocation, useNavigate, Navigate, type Location } from "react-router-dom"
+import { BrowserRouter, Routes, Route, useLocation, useNavigate, useParams, Navigate, type Location } from "react-router-dom"
 import { registerSW } from "virtual:pwa-register"
 import { requestPersistentStorage } from "@/lib/offline-prefetch"
 
@@ -52,6 +52,13 @@ function RequireStaffAdmin({ children }: { children: React.ReactNode }) {
   if (role !== "admin" && role !== "systemadmin" && role !== "superadmin") {
     return <Navigate to="/dashboard" replace />
   }
+  return <>{children}</>
+}
+
+function RequireManageOtherStaff({ children }: { children: React.ReactNode }) {
+  const { staffId } = useParams()
+  const { session } = useAuthSession()
+  if (staffId && staffId === session?.user.user_id) return <Navigate to="/dashboard/team" replace />
   return <>{children}</>
 }
 
@@ -117,7 +124,7 @@ function AppRoutes() {
         <Route index element={<DashboardPage />} />
         <Route path="calendar" element={<RequireStaffAdmin><CalendarPage /></RequireStaffAdmin>} />
         <Route path="team" element={<RequireStaffAdmin><TeamManagementPage /></RequireStaffAdmin>} />
-        <Route path="team/:staffId" element={<RequireStaffAdmin><StaffProfilePage /></RequireStaffAdmin>} />
+        <Route path="team/:staffId" element={<RequireStaffAdmin><RequireManageOtherStaff><StaffProfilePage /></RequireManageOtherStaff></RequireStaffAdmin>} />
         <Route path="maternal-records" element={<MaternalRecordsPage />} />
         <Route path="maternal-records/:motherId" element={<MaternalProfilePage />} />
         <Route path="referrals" element={<ReferralsPage />} />

@@ -80,13 +80,13 @@ export function TeamManagementPage() {
     if (!token) return
     if (!quiet) setLoading(true)
     try {
-      setStaff(await getFacilityStaff(token))
+      setStaff((await getFacilityStaff(token)).filter((member) => member.id !== session?.user.user_id))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to load staff")
     } finally {
       setLoading(false)
     }
-  }, [token])
+  }, [token, session?.user.user_id])
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadStaff() }, 0)
