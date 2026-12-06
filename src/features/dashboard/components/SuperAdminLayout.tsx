@@ -58,6 +58,7 @@ import { getUserNotifications, markAllNotificationsRead, markNotificationRead, t
 import { NotificationPopover } from "./AppHeader"
 import { silangSyncEngine } from "@/lib/sync/silangSyncEngine"
 import { InstallMobileAppDialog } from "./InstallMobileAppDialog"
+import { SuperAdminOfflinePinSetup } from "./SuperAdminOfflinePinSetup"
 
 const superAdminNavigation = [
   { section: "", items: [{ label: "Dashboard", path: "/superadmin/overview", icon: LayoutDashboard }] },
@@ -76,6 +77,7 @@ const superAdminPages = [...superAdminNavigation.flatMap((section) => section.it
 export function SuperAdminLayout() {
   return (
     <SidebarProvider>
+      <SuperAdminOfflinePinSetup />
       <SuperAdminLayoutContent />
     </SidebarProvider>
   )
