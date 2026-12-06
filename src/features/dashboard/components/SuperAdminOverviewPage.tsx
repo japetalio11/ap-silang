@@ -95,7 +95,6 @@ export function SuperAdminOverviewPage() {
   return (
     <div className="mx-auto flex w-full max-w-[900px] flex-col gap-12 px-4 pb-8 pt-8 text-foreground sm:px-8">
       <CachedDataBanner />
-      <p className="text-xs text-muted-foreground">{new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening"}, {session?.user.first_name || "Administrator"}</p>
       <section aria-label="Municipal care overview" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Card className="border-sidebar-border bg-card shadow-none dark:bg-[#111]">
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">

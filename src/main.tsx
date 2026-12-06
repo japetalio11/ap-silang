@@ -11,6 +11,7 @@ import "./index.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { AuthForm } from "@/features/auth/components/AuthForm"
 import { ContactAdminPage } from "@/features/auth/components/ContactAdminPage"
+import { ForgotPasswordPage } from "@/features/auth/components/ForgotPasswordPage"
 import { RequireSuperAdminAuth, isUserSuperAdmin } from "@/features/auth/components/RequireSuperAdminAuth"
 import { DashboardLayout } from "@/features/dashboard/components/DashboardLayout"
 import { DashboardPage } from "@/features/dashboard/components/DashboardPage"
@@ -41,6 +42,15 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!isAuthenticated) return <Navigate to="/" replace />
   if (isUserSuperAdmin(session?.user?.role)) {
     return <Navigate to="/superadmin/overview" replace />
+  }
+  return <>{children}</>
+}
+
+function RequireStaffAdmin({ children }: { children: React.ReactNode }) {
+  const { session } = useAuthSession()
+  const role = session?.user.role?.toLowerCase().trim()
+  if (role !== "admin" && role !== "systemadmin" && role !== "superadmin") {
+    return <Navigate to="/dashboard" replace />
   }
   return <>{children}</>
 }
@@ -87,6 +97,7 @@ function AppRoutes() {
     <Routes location={backgroundLocation ?? location}>
       <Route path="/" element={<AuthForm />} />
       <Route path="/contact-admin" element={<ContactAdminPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/superadmin" element={<RequireSuperAdminAuth><SuperAdminLayout /></RequireSuperAdminAuth>}>
         <Route index element={<Navigate to="/superadmin/overview" replace />} />
         <Route path="overview" element={<SuperAdminOverviewPage />} />
@@ -104,9 +115,9 @@ function AppRoutes() {
       <Route path="/m/:token" element={<SharedJourneyPage />} />
       <Route path="/dashboard" element={<RequireAuth><DashboardLayout /></RequireAuth>}>
         <Route index element={<DashboardPage />} />
-        <Route path="calendar" element={<CalendarPage />} />
-        <Route path="team" element={<TeamManagementPage />} />
-        <Route path="team/:staffId" element={<StaffProfilePage />} />
+        <Route path="calendar" element={<RequireStaffAdmin><CalendarPage /></RequireStaffAdmin>} />
+        <Route path="team" element={<RequireStaffAdmin><TeamManagementPage /></RequireStaffAdmin>} />
+        <Route path="team/:staffId" element={<RequireStaffAdmin><StaffProfilePage /></RequireStaffAdmin>} />
         <Route path="maternal-records" element={<MaternalRecordsPage />} />
         <Route path="maternal-records/:motherId" element={<MaternalProfilePage />} />
         <Route path="referrals" element={<ReferralsPage />} />

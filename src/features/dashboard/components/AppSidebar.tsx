@@ -66,6 +66,7 @@ export function AppSidebar() {
   const signedInName = session?.user
     ? [session.user.first_name, session.user.middle_name, session.user.last_name].filter(Boolean).join(" ")
     : "Staff member"
+  const canSeeAdministration = ["admin", "systemadmin", "superadmin"].includes(session?.user.role?.toLowerCase().trim() ?? "")
   const signedInRole = session?.user.role === "SystemAdmin" || session?.user.role === "Admin"
     ? "Administrator"
     : session?.user.role || "Healthcare staff"
@@ -133,7 +134,7 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        {navigationGroups.map((group) => (
+        {navigationGroups.filter((group) => group.label !== "Administration" || canSeeAdministration).map((group) => (
           <SidebarGroup key={group.label}>
             {!group.hideLabel && (
               <SidebarGroupLabel className="group-data-[collapsible=icon]:mt-0 group-data-[collapsible=icon]:opacity-100 relative overflow-hidden">
@@ -143,7 +144,7 @@ export function AppSidebar() {
             )}
             <SidebarGroupContent>
               <SidebarMenu>
-                {group.items.map(({ label, path, icon: Icon }) => (
+                {group.items.filter((item) => canSeeAdministration || item.path !== "/dashboard/calendar").map(({ label, path, icon: Icon }) => (
                   <SidebarMenuItem key={path}>
                     <SidebarMenuButton
                       isActive={location.pathname === path || (path !== "/dashboard" && location.pathname.startsWith(`${path}/`))}

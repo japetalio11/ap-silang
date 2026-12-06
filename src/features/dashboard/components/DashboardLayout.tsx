@@ -128,17 +128,17 @@ export function DashboardLayout() {
           onEscapeKeyDown={(event) => event.preventDefault()}
           onPointerDownOutside={(event) => event.preventDefault()}
           onInteractOutside={(event) => event.preventDefault()}
-          className="w-[calc(100%-2rem)] max-w-[340px] gap-3 rounded-2xl border-border bg-background p-4 sm:max-w-[340px]"
+          className="w-[calc(100%-2rem)] max-w-[340px] grid-cols-[minmax(0,1fr)] items-center gap-3 rounded-2xl border-border bg-background p-4 text-center sm:max-w-[340px]"
         >
-          <DialogHeader className="items-center text-center">
+          <DialogHeader className="w-full items-center pr-0 text-center [&>*]:w-full">
             <div key={pinStep} className="flex flex-col items-center animate-in fade-in slide-in-from-right-2 duration-300">
               <span className="mb-2.5 flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
                 <ShieldCheck className="size-5" />
               </span>
-              <DialogTitle className="text-base font-semibold tracking-tight text-foreground">
+              <DialogTitle className="w-full text-center text-base font-semibold tracking-tight text-foreground">
                 {pinStep === "create" ? "Create offline PIN" : "Verify PIN"}
               </DialogTitle>
-              <DialogDescription className="mt-1 max-w-[250px] text-xs text-center">
+              <DialogDescription className="mt-1 mx-auto w-full max-w-[250px] text-center text-xs">
                 {pinStep === "create"
                   ? "Choose a 4-digit code for offline access."
                   : "Re-enter your 4-digit PIN."}
@@ -146,7 +146,7 @@ export function DashboardLayout() {
             </div>
           </DialogHeader>
 
-          <form key={pinStep} onSubmit={continuePinSetup} className="mx-auto w-full max-w-[244px] space-y-3 animate-in fade-in slide-in-from-right-2 duration-300">
+          <form key={pinStep} onSubmit={continuePinSetup} className="mx-auto flex w-full max-w-[244px] flex-col items-center space-y-3 animate-in fade-in slide-in-from-right-2 duration-300">
             <InputOTP
               autoFocus
               aria-label={pinStep === "create" ? "Create four-digit offline PIN" : "Verify four-digit offline PIN"}
@@ -155,9 +155,9 @@ export function DashboardLayout() {
               inputMode="numeric"
               value={pin}
               onChange={handlePinChange}
-              containerClassName="justify-center"
+              containerClassName="w-full justify-center"
             >
-              <InputOTPGroup className="mx-auto w-fit gap-1.5 rounded-none">
+              <InputOTPGroup className="flex w-full justify-center gap-1.5 rounded-none">
                 {[0, 1, 2, 3].map((index) => (
                   <InputOTPSlot
                     key={index}

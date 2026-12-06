@@ -104,7 +104,9 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
   const token = session?.token
   const userId = session?.user.user_id
   const facilityId = session?.user.facility_id
+  const canManageFacility = ["admin", "systemadmin", "superadmin"].includes(session?.user.role?.toLowerCase().trim() ?? "")
   const [activeSection, setActiveSection] = useState("account")
+  useEffect(() => { if (!canManageFacility && (activeSection === "facility" || activeSection === "Calendar")) setActiveSection("account") }, [canManageFacility, activeSection])
   const [accountTab, setAccountTab] = useState("profile")
   const [offlineTab, setOfflineTab] = useState("storage")
   const [notificationTab, setNotificationTab] = useState("channels")
@@ -343,6 +345,11 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
   }
 
   const saveFacility = async () => {
+    if (!canManageFacility) {
+      toast.error("Only administrators can manage the facility profile.")
+      setActiveSection("account")
+      return
+    }
     const parsed = z.object({
       facility_name: z.string().trim().min(1, "Facility name is required."),
       type: z.string().min(1, "Select a facility type."),
@@ -684,20 +691,20 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
             <SelectTrigger aria-label="Settings section" className="h-10 w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="account">My Account</SelectItem>
-              <SelectItem value="facility">Facility Profile</SelectItem>
+              {canManageFacility && <SelectItem value="facility">Facility Profile</SelectItem>}
               <SelectItem value="offline">Offline & Sync</SelectItem>
               <SelectItem value="notifications">Notifications</SelectItem>
-              <SelectItem value="Calendar">Calendar</SelectItem>
+              {canManageFacility && <SelectItem value="Calendar">Calendar</SelectItem>}
             </SelectContent>
           </Select>
         </div>
         <nav aria-label="Settings sections" className="mt-8 hidden flex-col gap-1 md:flex">
           {[
             { value: "account", label: "My Account", Icon: UserRound },
-            { value: "facility", label: "Facility Profile", Icon: Building2 },
+            ...(canManageFacility ? [{ value: "facility", label: "Facility Profile", Icon: Building2 }] : []),
             { value: "offline", label: "Offline & Sync", Icon: WifiOff },
             { value: "notifications", label: "Notifications", Icon: Bell },
-            { value: "Calendar", label: "Calendar", Icon: CalendarIcon},
+            ...(canManageFacility ? [{ value: "Calendar", label: "Calendar", Icon: CalendarIcon }] : []),
           ].map(({ value, label, Icon }) => (
             <button
               key={value}
@@ -754,7 +761,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
         )}
       </TabsContent>
 
-      <TabsContent value="facility" className="mt-0 w-full">
+      {canManageFacility && <TabsContent value="facility" className="mt-0 w-full">
         <Card className="rounded-md border-sidebar-border shadow-none ring-0">
           <CardHeader><CardTitle>Clinic Identification</CardTitle><p className="text-xs text-muted-foreground">Manage official facility details and contact information.</p></CardHeader>
           <CardContent className="space-y-4">
@@ -814,7 +821,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
             <div className="flex justify-end"><Button onClick={() => void saveFacility()} disabled={saving} className="h-8 px-3 text-xs">{saving ? "Saving…" : "Save Clinic Identification"}</Button></div>
           </CardContent>
         </Card>
-      </TabsContent>
+      </TabsContent>}
 
       <TabsContent value="offline" className="mt-0 w-full space-y-4">
         <SettingsSubtabs value={offlineTab} onChange={setOfflineTab} items={[{ value: "storage", label: "Storage Health" }, { value: "sync", label: "Synchronization Rules" }]} />
@@ -860,7 +867,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
         </div>
       </TabsContent>
 
-      <TabsContent value="Calendar" className="mt-0 w-full space-y-4">
+      {canManageFacility && <TabsContent value="Calendar" className="mt-0 w-full space-y-4">
         <Card className="rounded-md border-sidebar-border shadow-none ring-0">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <div>
@@ -917,7 +924,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
             )}
           </CardContent>
         </Card>
-      </TabsContent>
+      </TabsContent>}
 
       </div>
     </Tabs>

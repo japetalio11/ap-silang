@@ -262,7 +262,7 @@ export function AuthForm() {
                 <FormItem>
                 <div className="flex items-center justify-between">
                   <FormLabel className="text-xs font-medium text-foreground">Password <span aria-hidden="true" className="text-destructive">*</span></FormLabel>
-                  <a href="#" className="text-xs text-foreground hover:text-foreground/80">Forgot password?</a>
+                  <button type="button" onClick={() => navigate("/forgot-password")} className="text-xs text-foreground hover:text-foreground/80">Forgot password?</button>
                 </div>
                 <div className="relative">
                   <FormControl>
