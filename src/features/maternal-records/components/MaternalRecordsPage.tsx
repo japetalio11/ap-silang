@@ -150,6 +150,7 @@ export function MaternalRecordsPage() {
     const edd = latestPregnancy?.edd_date ? new Date(latestPregnancy.edd_date) : null
     const gestationDays = lmp && isValid(lmp) ? Math.max(0, differenceInCalendarDays(new Date(), lmp)) : null
     const aog = gestationDays === null ? "—" : `${Math.floor(gestationDays / 7)}w ${gestationDays % 7}d`
+    const fallbackRisk = (latestPregnancy?.risk_level ?? (record as { risk_level?: string | null }).risk_level) || null
     const riskLabel = latestVisit?.risk_level_assessed
       ? normalizeMaternalRisk(latestVisit.risk_level_assessed)
       : latestVisit
@@ -168,7 +169,9 @@ export function MaternalRecordsPage() {
             mother: { age: record.age },
             pregnancy: latestPregnancy,
           }).risk_level_label
-        : "Not assessed"
+        : fallbackRisk
+          ? normalizeMaternalRisk(fallbackRisk)
+          : "Not assessed"
     const pregnancyStatus = latestPregnancy?.pregnancy_status?.toLowerCase() ?? ""
     const address = user?.address ?? "—"
     const nextFollowUp = "—"
