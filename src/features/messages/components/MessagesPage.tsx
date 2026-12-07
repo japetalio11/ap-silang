@@ -348,7 +348,7 @@ export function MessagesPage() {
         const optimisticIndex = isCurrentSender
           ? existingMessages.findIndex(
               (m) =>
-                m.status === "sending" &&
+                (m.status === "sending" || m.status === "offline") &&
                 (m.text === newMsg.message_content ||
                   (m.kind !== "text" && m.id.startsWith("temp-")))
             )
@@ -464,12 +464,48 @@ export function MessagesPage() {
   useEffect(() => {
     const initialLoad = window.setTimeout(() => void loadInbox(), 0)
     const interval = window.setInterval(() => void loadInbox(), 20000)
-    const handleSyncCompleted = () => void loadInbox()
-    window.addEventListener("silang:sync-completed", handleSyncCompleted)
+    const handleMessageSynced = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        tempId?: string
+        messageId?: string
+        receiverId?: string
+        messageContent?: string
+        messageDate?: string
+      }>).detail
+      if (detail?.tempId && detail?.messageId && detail?.receiverId) {
+        setThreads((current) => {
+          const existing = current[detail.receiverId!]
+          if (!existing) return current
+          const alreadyHasServer = existing.some((m) => m.id === detail.messageId)
+          if (alreadyHasServer) {
+            return {
+              ...current,
+              [detail.receiverId!]: existing.filter((m) => m.id !== detail.tempId),
+            }
+          }
+          return {
+            ...current,
+            [detail.receiverId!]: existing.map((m) =>
+              m.id === detail.tempId
+                ? {
+                    ...m,
+                    id: detail.messageId!,
+                    text: detail.messageContent && !detail.messageContent.startsWith("blob-") ? detail.messageContent : m.text,
+                    status: "sent",
+                    time: detail.messageDate ? formatMessageTime(detail.messageDate) : m.time,
+                  }
+                : m
+            ),
+          }
+        })
+      }
+      void loadInbox()
+    }
+    window.addEventListener("silang:message-synced", handleMessageSynced)
     return () => {
       window.clearTimeout(initialLoad)
       window.clearInterval(interval)
-      window.removeEventListener("silang:sync-completed", handleSyncCompleted)
+      window.removeEventListener("silang:message-synced", handleMessageSynced)
     }
   }, [loadInbox])
 

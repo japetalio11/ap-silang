@@ -821,6 +821,17 @@ export class SilangSyncEngine {
                   updated_at: Date.now(),
                 })
               }
+              window.dispatchEvent(
+                new CustomEvent("silang:message-synced", {
+                  detail: {
+                    tempId: item.temp_id,
+                    messageId: serverMsgId,
+                    receiverId: (resMsg?.receiver_id as string) || (resolvedPayload.receiver_id as string),
+                    messageContent: finalContent || localMsg?.message_content,
+                    messageDate: resMsg?.message_date as string | undefined,
+                  },
+                })
+              )
             }
           } else if (item.entity_type === "appointment" && item.action === "CREATE") {
             const resAppt = (response?.data ?? response?.result ?? response?.appointment) as Record<string, unknown> | undefined

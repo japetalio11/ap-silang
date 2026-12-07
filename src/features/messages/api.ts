@@ -89,10 +89,11 @@ async function resolveMessageAttachmentContent(content?: string | null): Promise
 }
 
 async function mapLocalMessages(list: LocalMessage[]): Promise<MessageRecord[]> {
+  const sessionUserId = getCurrentSessionUserId()
   return Promise.all(
     list.map(async (m) => ({
       message_id: m.message_id,
-      sender_id: m.sender_id,
+      sender_id: m.sender_id === "offline-user" && sessionUserId ? sessionUserId : m.sender_id,
       receiver_id: m.receiver_id,
       message_type: m.message_type,
       message_content: await resolveMessageAttachmentContent(m.message_content),
@@ -221,14 +222,7 @@ export async function createMessage(
 
   if (isOffline) {
     const tempId = `temp-msg-${crypto.randomUUID()}`
-    const sessionStr = window.localStorage.getItem("silang.auth.session")
-    let currentUserId = "offline-user"
-    if (sessionStr) {
-      try {
-        const parsed = JSON.parse(sessionStr)
-        if (parsed.user?.user_id) currentUserId = parsed.user.user_id
-      } catch {}
-    }
+    const currentUserId = getCurrentSessionUserId() || "offline-user"
     const localMsg: LocalMessage = {
       id: tempId,
       message_id: tempId,
@@ -289,14 +283,7 @@ export async function createMessage(
   } catch (error: any) {
     if (error instanceof TypeError || !navigator.onLine) {
       const tempId = `temp-msg-${crypto.randomUUID()}`
-      const sessionStr = window.localStorage.getItem("silang.auth.session")
-      let currentUserId = "offline-user"
-      if (sessionStr) {
-        try {
-          const parsed = JSON.parse(sessionStr)
-          if (parsed.user?.user_id) currentUserId = parsed.user.user_id
-        } catch {}
-      }
+      const currentUserId = getCurrentSessionUserId() || "offline-user"
       const localMsg: LocalMessage = {
         id: tempId,
         message_id: tempId,
