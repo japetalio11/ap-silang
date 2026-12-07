@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { format } from "date-fns"
 import { CalendarClock, HeartPulse, ShieldAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
-import { getClosedDates } from "@/features/calendar/closed-dates"
+import { fetchClosedDates, getClosedDates, type ClosedDateRecord } from "@/features/calendar/closed-dates"
 import { validateClinicalVitalsData } from "@/lib/cdss/cdssEngine"
 import type {
   MaternalAppointment,
@@ -149,6 +149,27 @@ export function EditAppointmentDialog({
   const [notes, setNotes] = useState("")
 
   const [isSaving, setIsSaving] = useState(false)
+  const [closedDates, setClosedDates] = useState<ClosedDateRecord[]>([])
+
+  useEffect(() => {
+    const syncClosedDates = () => setClosedDates(getClosedDates(facilityId))
+    syncClosedDates()
+    if (open && facilityId) {
+      void fetchClosedDates(facilityId).then(setClosedDates).catch(() => {})
+    }
+    window.addEventListener("silang:closed-dates-updated", syncClosedDates)
+    return () => window.removeEventListener("silang:closed-dates-updated", syncClosedDates)
+  }, [open, facilityId])
+
+  const closedDateSet = useMemo(
+    () => new Set(closedDates.map((item) => item.date)),
+    [closedDates]
+  )
+
+  const selectedDateClosed = useMemo(
+    () => closedDates.find((item) => item.date === appointmentDate),
+    [closedDates, appointmentDate]
+  )
 
   useEffect(() => {
     if (!open) return
@@ -243,7 +264,7 @@ export function EditAppointmentDialog({
         return
       }
 
-      const closed = getClosedDates(facilityId).find((item) => item.date === appointmentDate)
+      const closed = selectedDateClosed ?? getClosedDates(facilityId).find((item) => item.date === appointmentDate)
       if (closed) {
         toast.error(`Facility is closed on this date (${closed.reason}). Please select another date.`)
         setActiveTab("appointment")
@@ -399,10 +420,7 @@ export function EditAppointmentDialog({
                     id="edit-appointment-date"
                     value={appointmentDate}
                     onChange={setAppointmentDate}
-                    disabledDates={(day) => {
-                      const dateStr = format(day, "yyyy-MM-dd")
-                      return getClosedDates(facilityId).some((item) => item.date === dateStr)
-                    }}
+                    disabledDates={(day) => closedDateSet.has(format(day, "yyyy-MM-dd"))}
                   />
                 </Field>
 
@@ -451,6 +469,12 @@ export function EditAppointmentDialog({
                   </Select>
                 </Field>
               </div>
+
+              {appointment && selectedDateClosed && (
+                <div className="rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] font-medium text-destructive">
+                  Facility is closed on this date ({selectedDateClosed.reason}). Please select another date.
+                </div>
+              )}
 
               <Field id="edit-appointment-reason" label="Purpose / Clinical Objective">
                 <Textarea

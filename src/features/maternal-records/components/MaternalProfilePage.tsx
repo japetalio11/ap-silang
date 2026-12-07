@@ -1802,7 +1802,13 @@ export function MaternalProfilePage() {
             onSaveVisit={handleSaveEditVisit}
             onCreateVisit={handleCreateVisitForAppointment}
           />
-          <CreateAppointmentModal open={isScheduleAppointmentOpen} onOpenChange={setIsScheduleAppointmentOpen} initialMother={appointmentMother} onCreate={handleScheduleAppointment} />
+          <CreateAppointmentModal
+            open={isScheduleAppointmentOpen}
+            onOpenChange={setIsScheduleAppointmentOpen}
+            initialMother={appointmentMother}
+            facilityId={session?.user?.facility_id}
+            onCreate={handleScheduleAppointment}
+          />
           {maternalRecord && <CreatePrescriptionDialog
             open={isPrescriptionOpen}
             onOpenChange={setIsPrescriptionOpen}
