@@ -564,6 +564,79 @@ async function persistCompositeProfileBatch(result: MaternalCompositeRecord) {
   }).catch(() => {})
 }
 
+async function hydrateLocalMothersWithDexie(mothers: LocalMother[]): Promise<MaternalRecord[]> {
+  if (mothers.length === 0) return []
+  const motherIds = mothers.map((m) => m.mother_id).filter(Boolean)
+  const [pregs, visits] = motherIds.length
+    ? await Promise.all([
+        db.pregnancies.where("mother_id").anyOf(motherIds).toArray().catch(() => [] as LocalPregnancy[]),
+        db.prenatalVisits.where("mother_id").anyOf(motherIds).toArray().catch(() => [] as LocalPrenatalVisit[]),
+      ])
+    : [[] as LocalPregnancy[], [] as LocalPrenatalVisit[]]
+
+  const visitsByPregnancy = new Map<string, LocalPrenatalVisit[]>()
+  for (const v of visits) {
+    if (!v.pregnancy_id) continue
+    const list = visitsByPregnancy.get(v.pregnancy_id) ?? []
+    list.push(v)
+    visitsByPregnancy.set(v.pregnancy_id, list)
+  }
+
+  const pregsByMother = new Map<string, LocalPregnancy[]>()
+  for (const p of pregs) {
+    if (!p.mother_id) continue
+    const list = pregsByMother.get(p.mother_id) ?? []
+    list.push(p)
+    pregsByMother.set(p.mother_id, list)
+  }
+
+  return mothers.map((m) => {
+    const dexiePregs = pregsByMother.get(m.mother_id) ?? []
+    const pregMap = new Map<string, MaternalPregnancy>()
+    for (const p of m.pregnancies || []) {
+      if (p.pregnancy_id) pregMap.set(p.pregnancy_id, p)
+    }
+    for (const p of dexiePregs) {
+      const existing = pregMap.get(p.pregnancy_id)
+      const dexieVisits = visitsByPregnancy.get(p.pregnancy_id) ?? []
+      const visitMap = new Map<string, MaternalPrenatalVisit>()
+      for (const v of existing?.prenatalVisits ?? []) {
+        if (v.visit_id) visitMap.set(v.visit_id, v)
+      }
+      for (const v of dexieVisits) {
+        visitMap.set(v.visit_id, v)
+      }
+      pregMap.set(p.pregnancy_id, {
+        ...existing,
+        ...p,
+        prenatalVisits: Array.from(visitMap.values()),
+      })
+    }
+
+    return {
+      mother_id: m.mother_id,
+      family_serial_no: m.family_serial_no,
+      birth_date: m.birth_date,
+      age: m.age,
+      civil_status: m.civil_status,
+      blood_type: m.blood_type,
+      assigned_worker_id: m.assigned_worker_id,
+      assignedWorker: m.assignedWorker,
+      user: m.user || {
+        first_name: m.first_name,
+        middle_name: m.middle_name,
+        last_name: m.last_name,
+        phone_number: m.phone_number,
+        email: m.email,
+        address: m.address,
+      },
+      pregnancies: Array.from(pregMap.values()),
+      version: m.version,
+      sync_status: m.sync_status,
+    }
+  })
+}
+
 export async function getMaternalRecords(token: string): Promise<MaternalListResponse> {
   const facilityId = getActiveFacilityId()
   const filterByFacility = <T extends { facility_id?: string | null; user?: { facility_id?: string | null } | null }>(list: T[]) =>
@@ -575,27 +648,7 @@ export async function getMaternalRecords(token: string): Promise<MaternalListRes
     const localMothers = filterByFacility(await db.mothers.toArray().catch(() => []))
     if (localMothers.length > 0) {
       return {
-        result: localMothers.map((m) => ({
-          mother_id: m.mother_id,
-          family_serial_no: m.family_serial_no,
-          birth_date: m.birth_date,
-          age: m.age,
-          civil_status: m.civil_status,
-          blood_type: m.blood_type,
-          assigned_worker_id: m.assigned_worker_id,
-          assignedWorker: m.assignedWorker,
-          user: m.user || {
-            first_name: m.first_name,
-            middle_name: m.middle_name,
-            last_name: m.last_name,
-            phone_number: m.phone_number,
-            email: m.email,
-            address: m.address,
-          },
-          pregnancies: m.pregnancies || [],
-          version: m.version,
-          sync_status: m.sync_status,
-        })),
+        result: await hydrateLocalMothersWithDexie(localMothers),
       }
     }
   }
@@ -612,61 +665,47 @@ export async function getMaternalRecords(token: string): Promise<MaternalListRes
       updatesByMother.set(item.motherId, [...(updatesByMother.get(item.motherId) ?? []), item])
     }
 
-    const mergedOnline = response.result.map((record) =>
-      (updatesByMother.get(record.mother_id) ?? []).reduce((current, item) => applyMotherProfileChanges(current, item.changes), record)
-    )
+    const [pendingPregs, pendingVisits] = await Promise.all([
+      db.pregnancies.where("sync_status").anyOf("pending_create", "pending_update").toArray().catch(() => [] as LocalPregnancy[]),
+      db.prenatalVisits.where("sync_status").anyOf("pending_create", "pending_update").toArray().catch(() => [] as LocalPrenatalVisit[]),
+    ])
+
+    const mergedOnline = response.result.map((record) => {
+      let updated = (updatesByMother.get(record.mother_id) ?? []).reduce((current, item) => applyMotherProfileChanges(current, item.changes), record)
+      const motherPendingPregs = pendingPregs.filter((p) => p.mother_id === record.mother_id)
+      const motherPendingVisits = pendingVisits.filter((v) => v.mother_id === record.mother_id)
+      if (motherPendingPregs.length > 0 || motherPendingVisits.length > 0) {
+        const pregMap = new Map<string, MaternalPregnancy>()
+        for (const p of updated.pregnancies ?? []) {
+          if (p.pregnancy_id) pregMap.set(p.pregnancy_id, p)
+        }
+        for (const p of motherPendingPregs) {
+          const existing = pregMap.get(p.pregnancy_id)
+          pregMap.set(p.pregnancy_id, { ...existing, ...p })
+        }
+        for (const v of motherPendingVisits) {
+          const targetPreg = pregMap.get(v.pregnancy_id)
+          if (targetPreg) {
+            const visits = [...(targetPreg.prenatalVisits ?? []).filter((ev) => ev.visit_id !== v.visit_id), v]
+            pregMap.set(v.pregnancy_id, { ...targetPreg, prenatalVisits: visits })
+          }
+        }
+        updated = { ...updated, pregnancies: Array.from(pregMap.values()) }
+      }
+      return updated
+    })
 
     const onlineIds = new Set(mergedOnline.map((m) => m.mother_id))
-    const uniquePending = pendingMothers
-      .filter((m) => !onlineIds.has(m.mother_id))
-      .map((m) => ({
-        mother_id: m.mother_id,
-        family_serial_no: m.family_serial_no,
-        birth_date: m.birth_date,
-        age: m.age,
-        civil_status: m.civil_status,
-        blood_type: m.blood_type,
-        assigned_worker_id: m.assigned_worker_id,
-        assignedWorker: m.assignedWorker,
-        user: m.user || {
-          first_name: m.first_name,
-          middle_name: m.middle_name,
-          last_name: m.last_name,
-          phone_number: m.phone_number,
-          email: m.email,
-          address: m.address,
-        },
-        pregnancies: m.pregnancies || [],
-        version: m.version,
-        sync_status: m.sync_status,
-      }))
+    const uniquePending = await hydrateLocalMothersWithDexie(
+      pendingMothers.filter((m) => !onlineIds.has(m.mother_id))
+    )
 
     return { result: [...uniquePending, ...mergedOnline] }
   } catch (error) {
     const localMothers = filterByFacility(await db.mothers.toArray().catch(() => []))
     if (localMothers.length > 0) {
       return {
-        result: localMothers.map((m) => ({
-          mother_id: m.mother_id,
-          family_serial_no: m.family_serial_no,
-          birth_date: m.birth_date,
-          age: m.age,
-          civil_status: m.civil_status,
-          blood_type: m.blood_type,
-          assigned_worker_id: m.assigned_worker_id,
-          assignedWorker: m.assignedWorker,
-          user: m.user || {
-            first_name: m.first_name,
-            middle_name: m.middle_name,
-            last_name: m.last_name,
-            phone_number: m.phone_number,
-            email: m.email,
-            address: m.address,
-          },
-          pregnancies: m.pregnancies || [],
-          version: m.version,
-          sync_status: m.sync_status,
-        })),
+        result: await hydrateLocalMothersWithDexie(localMothers),
       }
     }
     throw error
