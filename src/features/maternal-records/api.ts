@@ -290,7 +290,7 @@ function applyMotherProfileChanges<T extends MaternalRecord>(record: T, changes:
   return next
 }
 
-async function persistActiveMothersBatch(mothers: MaternalRecord[]) {
+export async function persistActiveMothersBatch(mothers: MaternalRecord[], facilityIdOverride?: string | null) {
   const mothersToPut: any[] = []
   const pregsToPut: any[] = []
   const visitsToPut: any[] = []
@@ -298,13 +298,13 @@ async function persistActiveMothersBatch(mothers: MaternalRecord[]) {
   const labsToPut: any[] = []
 
   const now = Date.now()
-  const activeFacilityId = getActiveFacilityId()
+  const activeFacilityId = facilityIdOverride ?? getActiveFacilityId()
   for (const mother of mothers) {
     mothersToPut.push({
       ...mother,
       id: mother.mother_id,
       user_id: mother.user?.user_id ?? (mother as any).user_id ?? null,
-      facility_id: (mother.user as any)?.facility_id ?? (mother as any).facility_id ?? activeFacilityId ?? null,
+      facility_id: activeFacilityId ?? (mother as any).facility_id ?? (mother.user as any)?.facility_id ?? null,
       first_name: mother.user?.first_name,
       middle_name: mother.user?.middle_name,
       last_name: mother.user?.last_name,
@@ -389,9 +389,12 @@ async function persistActiveMothersBatch(mothers: MaternalRecord[]) {
 
 async function persistCompositeProfileBatch(result: MaternalCompositeRecord) {
   const now = Date.now()
+  const existing = await db.mothers.get(result.mother_id).catch(() => null)
+  const resolvedFacilityId = existing?.facility_id ?? getActiveFacilityId() ?? (result as any).facility_id ?? (result.user as any)?.facility_id ?? null
   const motherRecord: LocalMother = {
     ...result,
     id: result.mother_id,
+    facility_id: resolvedFacilityId,
     first_name: result.user?.first_name,
     middle_name: result.user?.middle_name,
     last_name: result.user?.last_name,
@@ -879,7 +882,7 @@ export const registerMaternalRecord = async (token: string, input: RegisterMater
       birth_date: input.birth_date,
       civil_status: input.civil_status,
       blood_type: input.blood_type,
-      facility_id: input.facility_id,
+      facility_id: input.facility_id ?? getActiveFacilityId() ?? undefined,
       assigned_worker_id: input.assigned_worker_id,
       user: {
         first_name: input.first_name,
@@ -922,6 +925,7 @@ export const registerMaternalRecord = async (token: string, input: RegisterMater
       await db.mothers.put({
         ...mother,
         id: mother.mother_id,
+        facility_id: (mother as any).facility_id ?? input.facility_id ?? getActiveFacilityId() ?? null,
         first_name: input.first_name,
         middle_name: input.middle_name,
         last_name: input.last_name,
@@ -949,7 +953,7 @@ export const registerMaternalRecord = async (token: string, input: RegisterMater
         birth_date: input.birth_date,
         civil_status: input.civil_status,
         blood_type: input.blood_type,
-        facility_id: input.facility_id,
+        facility_id: input.facility_id ?? getActiveFacilityId() ?? undefined,
         assigned_worker_id: input.assigned_worker_id,
         user: {
           first_name: input.first_name,
