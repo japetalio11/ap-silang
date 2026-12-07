@@ -62,6 +62,7 @@ export type MaternalPregnancy = {
   version?: number
   updated_at?: string | number
   sync_status?: string
+  risk_level?: string | null
   prenatalVisits?: MaternalPrenatalVisit[]
   labScreenings?: Array<MaternalLabRecord>
   deliveryOutcomes?: Array<MaternalDelivery>
@@ -567,15 +568,35 @@ async function persistCompositeProfileBatch(result: MaternalCompositeRecord) {
 async function hydrateLocalMothersWithDexie(mothers: LocalMother[]): Promise<MaternalRecord[]> {
   if (mothers.length === 0) return []
   const motherIds = mothers.map((m) => m.mother_id).filter(Boolean)
-  const [pregs, visits] = motherIds.length
+  const [pregs, visitsByMother] = motherIds.length
     ? await Promise.all([
         db.pregnancies.where("mother_id").anyOf(motherIds).toArray().catch(() => [] as LocalPregnancy[]),
         db.prenatalVisits.where("mother_id").anyOf(motherIds).toArray().catch(() => [] as LocalPrenatalVisit[]),
       ])
     : [[] as LocalPregnancy[], [] as LocalPrenatalVisit[]]
 
+  const pregIdSet = new Set<string>()
+  for (const p of pregs) {
+    if (p.pregnancy_id) pregIdSet.add(p.pregnancy_id)
+  }
+  for (const m of mothers) {
+    for (const p of m.pregnancies || []) {
+      if (p.pregnancy_id) pregIdSet.add(p.pregnancy_id)
+    }
+  }
+  const pregIds = Array.from(pregIdSet)
+  const visitsByPregQuery = pregIds.length
+    ? await db.prenatalVisits.where("pregnancy_id").anyOf(pregIds).toArray().catch(() => [] as LocalPrenatalVisit[])
+    : ([] as LocalPrenatalVisit[])
+
+  const allVisitsMap = new Map<string, LocalPrenatalVisit>()
+  for (const v of [...visitsByMother, ...visitsByPregQuery]) {
+    const key = v.visit_id || v.id
+    if (key) allVisitsMap.set(key, v)
+  }
+
   const visitsByPregnancy = new Map<string, LocalPrenatalVisit[]>()
-  for (const v of visits) {
+  for (const v of allVisitsMap.values()) {
     if (!v.pregnancy_id) continue
     const list = visitsByPregnancy.get(v.pregnancy_id) ?? []
     list.push(v)
@@ -598,20 +619,26 @@ async function hydrateLocalMothersWithDexie(mothers: LocalMother[]): Promise<Mat
     }
     for (const p of dexiePregs) {
       const existing = pregMap.get(p.pregnancy_id)
+      pregMap.set(p.pregnancy_id, {
+        ...existing,
+        ...p,
+      })
+    }
+
+    const hydratedPregnancies = Array.from(pregMap.values()).map((p) => {
       const dexieVisits = visitsByPregnancy.get(p.pregnancy_id) ?? []
       const visitMap = new Map<string, MaternalPrenatalVisit>()
-      for (const v of existing?.prenatalVisits ?? []) {
+      for (const v of p.prenatalVisits ?? []) {
         if (v.visit_id) visitMap.set(v.visit_id, v)
       }
       for (const v of dexieVisits) {
         visitMap.set(v.visit_id, v)
       }
-      pregMap.set(p.pregnancy_id, {
-        ...existing,
+      return {
         ...p,
         prenatalVisits: Array.from(visitMap.values()),
-      })
-    }
+      }
+    })
 
     return {
       mother_id: m.mother_id,
@@ -630,7 +657,8 @@ async function hydrateLocalMothersWithDexie(mothers: LocalMother[]): Promise<Mat
         email: m.email,
         address: m.address,
       },
-      pregnancies: Array.from(pregMap.values()),
+      pregnancies: hydratedPregnancies,
+      risk_level: m.risk_level,
       version: m.version,
       sync_status: m.sync_status,
     }
