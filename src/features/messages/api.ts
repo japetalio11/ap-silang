@@ -59,6 +59,33 @@ export type MessageListResponse = {
   hasFacility?: boolean
 }
 
+const blobObjectUrlCache = new Map<string, string>()
+
+async function resolveMessageAttachmentContent(content?: string | null): Promise<string> {
+  if (!content || !content.startsWith("blob-")) return content || ""
+  const cached = blobObjectUrlCache.get(content)
+  if (cached) return cached
+  const localBlob = await db.blobs.get(content).catch(() => null)
+  if (!localBlob?.data) return content
+  const objectUrl = URL.createObjectURL(localBlob.data)
+  blobObjectUrlCache.set(content, objectUrl)
+  return objectUrl
+}
+
+async function mapLocalMessages(list: LocalMessage[]): Promise<MessageRecord[]> {
+  return Promise.all(
+    list.map(async (m) => ({
+      message_id: m.message_id,
+      sender_id: m.sender_id,
+      receiver_id: m.receiver_id,
+      message_type: m.message_type,
+      message_content: await resolveMessageAttachmentContent(m.message_content),
+      message_date: m.message_date,
+      is_read: m.is_read,
+    }))
+  )
+}
+
 export async function getMessages(token: string): Promise<MessageListResponse> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     const [rawLocal, allowedIds] = await Promise.all([
@@ -69,15 +96,7 @@ export async function getMessages(token: string): Promise<MessageListResponse> {
       ? rawLocal.filter((m) => allowedIds.has(m.sender_id) || allowedIds.has(m.receiver_id))
       : rawLocal
     return {
-      data: local.map((m) => ({
-        message_id: m.message_id,
-        sender_id: m.sender_id,
-        receiver_id: m.receiver_id,
-        message_type: m.message_type,
-        message_content: m.message_content,
-        message_date: m.message_date,
-        is_read: m.is_read,
-      })),
+      data: await mapLocalMessages(local),
     }
   }
 
@@ -101,15 +120,7 @@ export async function getMessages(token: string): Promise<MessageListResponse> {
     }
     const pending = await db.messages.where("sync_status").anyOf("pending_create").toArray().catch(() => [])
     const onlineIds = new Set((res.data || []).map((m) => m.message_id))
-    const uniquePending = pending.filter((m) => !onlineIds.has(m.message_id)).map((m) => ({
-      message_id: m.message_id,
-      sender_id: m.sender_id,
-      receiver_id: m.receiver_id,
-      message_type: m.message_type,
-      message_content: m.message_content,
-      message_date: m.message_date,
-      is_read: m.is_read,
-    }))
+    const uniquePending = await mapLocalMessages(pending.filter((m) => !onlineIds.has(m.message_id)))
     return { ...res, data: [...(res.data || []), ...uniquePending] }
   } catch (error) {
     const [rawLocal, allowedIds] = await Promise.all([
@@ -121,15 +132,7 @@ export async function getMessages(token: string): Promise<MessageListResponse> {
       : rawLocal
     if (local.length > 0 || (typeof navigator !== "undefined" && !navigator.onLine)) {
       return {
-        data: local.map((m) => ({
-          message_id: m.message_id,
-          sender_id: m.sender_id,
-          receiver_id: m.receiver_id,
-          message_type: m.message_type,
-          message_content: m.message_content,
-          message_date: m.message_date,
-          is_read: m.is_read,
-        })),
+        data: await mapLocalMessages(local),
       }
     }
     throw error
@@ -231,8 +234,16 @@ export async function createMessage(
       method: "POST",
       payload: { message_type: "text", ...input },
       temp_id: tempId,
+      blob_ids: input.message_content.startsWith("blob-") ? [input.message_content] : undefined,
     })
-    return { message: "Message sent offline", data: localMsg as any, offline: true }
+    return {
+      message: "Message sent offline",
+      data: {
+        ...localMsg,
+        message_content: await resolveMessageAttachmentContent(localMsg.message_content),
+      } as any,
+      offline: true,
+    }
   }
 
   try {
@@ -291,8 +302,16 @@ export async function createMessage(
         method: "POST",
         payload: { message_type: "text", ...input },
         temp_id: tempId,
+        blob_ids: input.message_content.startsWith("blob-") ? [input.message_content] : undefined,
       })
-      return { message: "Message sent offline", data: localMsg as any, offline: true }
+      return {
+        message: "Message sent offline",
+        data: {
+          ...localMsg,
+          message_content: await resolveMessageAttachmentContent(localMsg.message_content),
+        } as any,
+        offline: true,
+      }
     }
     throw error
   }
@@ -312,24 +331,40 @@ export function markMessagesRead(
   )
 }
 
+async function storeOfflineMessageBlob(file: File) {
+  const blobId = `blob-${crypto.randomUUID()}`
+  await db.blobs.put({
+    id: blobId,
+    data: file,
+    filename: file.name,
+    mime_type: file.type,
+  })
+  return {
+    fileUrl: blobId,
+    file_url: blobId,
+    fileName: file.name,
+    fileType: file.type.startsWith("image/") ? "image" : "file",
+  }
+}
+
 export async function uploadMessageAttachment(token: string, file: File) {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    const blobId = `blob-${crypto.randomUUID()}`
-    await db.blobs.put({
-      id: blobId,
-      data: file,
-      filename: file.name,
-      mime_type: file.type,
-    })
-    return { fileUrl: blobId, file_url: blobId, fileName: file.name, fileType: file.type }
+    return storeOfflineMessageBlob(file)
   }
   const body = new FormData()
   body.append("file", file)
-  return apiRequest<{
-    fileUrl?: string
-    file_url?: string
-    fileName?: string
-    fileType?: string
-    fileSize?: string
-  }>("/message/upload", { method: "POST", token, body })
+  try {
+    return await apiRequest<{
+      fileUrl?: string
+      file_url?: string
+      fileName?: string
+      fileType?: string
+      fileSize?: string
+    }>("/message/upload", { method: "POST", token, body })
+  } catch (error) {
+    if (error instanceof TypeError || !navigator.onLine) {
+      return storeOfflineMessageBlob(file)
+    }
+    throw error
+  }
 }
