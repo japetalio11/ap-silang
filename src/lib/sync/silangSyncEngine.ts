@@ -422,21 +422,23 @@ export class SilangSyncEngine {
     return clone
   }
 
-  private async uploadBlobsIfAny(blobIds?: string[], token?: string): Promise<Record<string, string>> {
+  private async uploadBlobsIfAny(blobIds?: string[], token?: string, entityType?: string): Promise<Record<string, string>> {
     if (!blobIds || !blobIds.length || !token) return {}
     const uploadedUrls: Record<string, string> = {}
+    const uploadEndpoint = entityType === "message" ? "/message/upload" : "/lab-screening/upload"
     for (const blobId of blobIds) {
       const localBlob = await db.blobs.get(blobId)
       if (localBlob) {
         const formData = new FormData()
         formData.append("file", localBlob.data, localBlob.filename)
-        const response = await apiRequest<{ file_url: string }>("/lab-screening/upload", {
+        const response = await apiRequest<{ file_url?: string; fileUrl?: string }>(uploadEndpoint, {
           method: "POST",
           token,
           body: formData,
         })
-        if (response?.file_url) {
-          uploadedUrls[blobId] = response.file_url
+        const resolvedUrl = response?.fileUrl ?? response?.file_url
+        if (resolvedUrl) {
+          uploadedUrls[blobId] = resolvedUrl
         }
       }
     }
@@ -563,12 +565,13 @@ export class SilangSyncEngine {
           const resolvedEndpoint = this.resolveEndpoint(item.endpoint)
 
           if (item.blob_ids && item.blob_ids.length > 0) {
-            const uploadedUrls = await this.uploadBlobsIfAny(item.blob_ids, token)
+            const uploadedUrls = await this.uploadBlobsIfAny(item.blob_ids, token, item.entity_type)
             for (const [blobId, url] of Object.entries(uploadedUrls)) {
               if (resolvedPayload.file_url === blobId) resolvedPayload.file_url = url
               if (resolvedPayload.profile_url === blobId) resolvedPayload.profile_url = url
               if (resolvedPayload.photo_url === blobId) resolvedPayload.photo_url = url
               if (resolvedPayload.facility_profile_url === blobId) resolvedPayload.facility_profile_url = url
+              if (resolvedPayload.message_content === blobId) resolvedPayload.message_content = url
             }
           }
 
@@ -795,6 +798,25 @@ export class SilangSyncEngine {
                   ...localSup,
                   id: serverSupId,
                   prescription_id: serverSupId,
+                  sync_status: "synced",
+                  updated_at: Date.now(),
+                })
+              }
+            }
+          } else if (item.entity_type === "message" && item.action === "CREATE") {
+            const resMsg = (resAny?.data ?? resAny?.result ?? resAny) as Record<string, any> | undefined
+            const serverMsgId = (resMsg?.message_id || resMsg?.id) as string | undefined
+            const finalContent = (resMsg?.message_content as string) || (resolvedPayload.message_content as string)
+            if (serverMsgId && item.temp_id) {
+              await this.recordMapping(item.temp_id, serverMsgId, "message")
+              const localMsg = await db.messages.get(item.temp_id)
+              if (localMsg) {
+                await db.messages.delete(item.temp_id)
+                await db.messages.put({
+                  ...localMsg,
+                  id: serverMsgId,
+                  message_id: serverMsgId,
+                  message_content: finalContent || localMsg.message_content,
                   sync_status: "synced",
                   updated_at: Date.now(),
                 })

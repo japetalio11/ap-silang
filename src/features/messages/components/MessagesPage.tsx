@@ -681,7 +681,7 @@ export function MessagesPage() {
                 ? {
                     ...msg,
                     id: serverMsg.message_id,
-                    text: fileUrl,
+                    text: fileUrl.startsWith("blob-") ? msg.text : fileUrl,
                     status: isOfflineMsg ? "offline" : "sent",
                     time: formatMessageTime(
                       serverMsg.message_date || new Date().toISOString()
