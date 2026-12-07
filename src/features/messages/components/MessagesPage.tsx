@@ -297,8 +297,7 @@ export function MessagesPage() {
         for (const [id, msgs] of Object.entries(current)) {
           const pending = msgs.filter(
             (msg) =>
-              (msg.status === "sending" && inFlightMessagesRef.current.has(msg.id)) ||
-              msg.status === "offline"
+              msg.status === "sending" && inFlightMessagesRef.current.has(msg.id)
           )
           if (pending.length > 0) {
             const existingIds = new Set((merged[id] ?? []).map((m) => m.id))
