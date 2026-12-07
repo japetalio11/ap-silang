@@ -15,7 +15,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import type { AppEvent } from "./types"
 import { toast } from "sonner"
 import { format } from "date-fns"
-import { getClosedDates } from "../closed-dates"
+import { fetchClosedDates, getClosedDates, type ClosedDateRecord } from "../closed-dates"
 
 const appointmentTimes = Array.from({ length: 21 }, (_, index) => {
   const totalMinutes = 7 * 60 + index * 30
@@ -53,10 +53,26 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
 }) {
   const [motherQuery, setMotherQuery] = useState("")
   const [selectedMotherId, setSelectedMotherId] = useState(initialMother?.id ?? "")
+  const [closedDates, setClosedDates] = useState<ClosedDateRecord[]>([])
   const form = useForm<AppointmentFormValues>({
     resolver: zodResolver(appointmentSchema),
     defaultValues: { motherId: initialMother?.id ?? "", appointmentType: "Prenatal Checkup", date: "", time: "09:00" },
   })
+
+  useEffect(() => {
+    const syncClosedDates = () => setClosedDates(getClosedDates(facilityId))
+    syncClosedDates()
+    if (open && facilityId) {
+      void fetchClosedDates(facilityId).then(setClosedDates).catch(() => {})
+    }
+    window.addEventListener("silang:closed-dates-updated", syncClosedDates)
+    return () => window.removeEventListener("silang:closed-dates-updated", syncClosedDates)
+  }, [open, facilityId])
+
+  const closedDateSet = useMemo(
+    () => new Set(closedDates.map((item) => item.date)),
+    [closedDates]
+  )
 
   useEffect(() => {
     if (open) {
@@ -114,7 +130,7 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
       form.setError("date", { message: "Enter a valid date." })
       return
     }
-    const closed = getClosedDates(facilityId).find((item) => item.date === values.date)
+    const closed = closedDates.find((item) => item.date === values.date) ?? getClosedDates(facilityId).find((item) => item.date === values.date)
     if (closed) {
       form.setError("date", { message: `Facility is closed on this date (${closed.reason}). Please select another date.` })
       return
@@ -183,12 +199,14 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
                           value={field.value}
                           onChange={(val) => {
                             field.onChange(val)
-                            if (form.formState.errors.date) form.clearErrors("date")
+                            const closed = closedDates.find((item) => item.date === val)
+                            if (closed) {
+                              form.setError("date", { message: `Facility is closed on this date (${closed.reason}). Please select another date.` })
+                            } else if (form.formState.errors.date) {
+                              form.clearErrors("date")
+                            }
                           }}
-                          disabledDates={(day) => {
-                            const dateStr = format(day, "yyyy-MM-dd")
-                            return getClosedDates(facilityId).some((item) => item.date === dateStr)
-                          }}
+                          disabledDates={(day) => closedDateSet.has(format(day, "yyyy-MM-dd"))}
                         />
                       </Field>
                     </FormItem>
