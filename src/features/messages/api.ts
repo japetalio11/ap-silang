@@ -8,6 +8,19 @@ function matchesMotherFacility(m: { facility_id?: string | null; assigned_facili
   return m.facility_id === facilityId || m.assigned_facility_id === facilityId || m.facility?.facility_id === facilityId || m.user?.facility_id === facilityId
 }
 
+function getCurrentSessionUserId(): string | null {
+  if (typeof window === "undefined") return null
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    const saved = storage.getItem("silang.auth.session")
+    if (!saved) continue
+    try {
+      const parsed = JSON.parse(saved)
+      if (parsed?.user?.user_id) return parsed.user.user_id
+    } catch {}
+  }
+  return null
+}
+
 async function getFacilityUserIds(): Promise<Set<string> | null> {
   const facilityId = getActiveFacilityId()
   if (!facilityId) return null
@@ -16,8 +29,11 @@ async function getFacilityUserIds(): Promise<Set<string> | null> {
     db.staff.where("facility_id").equals(facilityId).toArray().catch(() => []),
   ])
   const ids = new Set<string>()
+  const currentUserId = getCurrentSessionUserId()
+  if (currentUserId) ids.add(currentUserId)
   for (const m of rawMothers) {
     if (!matchesMotherFacility(m as any, facilityId)) continue
+    if (m.mother_id) ids.add(m.mother_id)
     if (m.user_id) ids.add(m.user_id)
     if (m.user?.user_id) ids.add(m.user.user_id)
   }
@@ -93,7 +109,7 @@ export async function getMessages(token: string): Promise<MessageListResponse> {
       getFacilityUserIds(),
     ])
     const local = allowedIds
-      ? rawLocal.filter((m) => allowedIds.has(m.sender_id) || allowedIds.has(m.receiver_id))
+      ? rawLocal.filter((m) => m.sync_status === "pending_create" || allowedIds.has(m.sender_id) || allowedIds.has(m.receiver_id))
       : rawLocal
     return {
       data: await mapLocalMessages(local),
@@ -128,7 +144,7 @@ export async function getMessages(token: string): Promise<MessageListResponse> {
       getFacilityUserIds(),
     ])
     const local = allowedIds
-      ? rawLocal.filter((m) => allowedIds.has(m.sender_id) || allowedIds.has(m.receiver_id))
+      ? rawLocal.filter((m) => m.sync_status === "pending_create" || allowedIds.has(m.sender_id) || allowedIds.has(m.receiver_id))
       : rawLocal
     if (local.length > 0 || (typeof navigator !== "undefined" && !navigator.onLine)) {
       return {

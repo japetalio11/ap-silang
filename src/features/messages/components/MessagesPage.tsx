@@ -452,9 +452,12 @@ export function MessagesPage() {
   useEffect(() => {
     const initialLoad = window.setTimeout(() => void loadInbox(), 0)
     const interval = window.setInterval(() => void loadInbox(), 20000)
+    const handleSyncCompleted = () => void loadInbox()
+    window.addEventListener("silang:sync-completed", handleSyncCompleted)
     return () => {
       window.clearTimeout(initialLoad)
       window.clearInterval(interval)
+      window.removeEventListener("silang:sync-completed", handleSyncCompleted)
     }
   }, [loadInbox])
 
