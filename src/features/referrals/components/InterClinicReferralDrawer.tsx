@@ -32,6 +32,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { toast } from "sonner"
 import type { ReferralApiRecord } from "../api"
 import { getReferralGatewayLink } from "../api"
+import { createReferralPdf, type PdfSection } from "../referral-pdf"
+import { saveBlob } from "@/lib/zip-download"
 
 export type ReferralClinicalContext = {
   serial: string
@@ -221,6 +223,33 @@ export function InterClinicReferralDrawer({
   const isOriginFacility = Boolean(currentFacilityId && referral?.source?.from_facility_id === currentFacilityId)
   const initiatedAt = referral?.initiatedAt ?? "Not yet submitted"
   const lastUpdatedAt = referral?.lastUpdatedAt ?? initiatedAt
+
+  const downloadTransferForm = () => {
+    if (!referral) return
+    const sections: PdfSection[] = [
+      { heading: "Transfer details", rows: [
+        ["Referral ID", referral.id], ["Status", status], ["Date referred", initiatedAt], ["Last updated", lastUpdatedAt],
+        ["Referring facility", patient?.originFacility], ["Destination facility", destination],
+        ["Risk level", risk], ["TEWS score", tews], ["Transfer code", transferCode],
+      ] },
+      { heading: "Patient information", rows: [
+        ["Patient", mother], ["Age", patient?.age], ["Date of birth", patient?.birthday], ["Contact number", patient?.contact],
+        ["Civil status", patient?.civilStatus], ["Blood type", patient?.bloodType], ["Family serial no.", patient?.serial], ["Address", patient?.address],
+      ] },
+      { heading: "Reason for transfer", rows: [
+        ["Chief complaint", patient?.chiefComplaint], ["Referral reason", patient?.referralReason || referral.source?.reason],
+        ["Requested action", patient?.requestedAction], ["Additional notes", patient?.additionalNotes],
+        ["Danger signs", patient?.dangerSigns],
+      ] },
+      { heading: "Pregnancy history", rows: [
+        ["Gravida / parity", patient?.pregnancy], ["Gestational age", patient?.aog], ["LMP", patient?.lmp],
+        ["EDD", patient?.edd], ["Previous delivery", patient?.previousDelivery], ["Co-morbidities", patient?.comorbidities],
+      ] },
+      { heading: "Maternal vitals", rows: Object.entries(patient?.vitals ?? {}).map(([label, value]) => [label.replace(/([A-Z])/g, " $1"), value]) },
+    ]
+    const filename = mother.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "referral"
+    saveBlob(createReferralPdf(`${mother} - Transfer Form`, sections), `${filename}-transfer-form.pdf`)
+  }
 
   const copyValue = (kind: "link" | "code" | "pin", value: string) => {
     if (!value) return
@@ -506,11 +535,11 @@ export function InterClinicReferralDrawer({
             </>}
             <Button
               type="button"
-              onClick={() => window.print()}
+              onClick={downloadTransferForm}
               className="h-9 gap-1.5 text-xs"
             >
               <Printer className="size-3.5" />
-              Print Transfer Form
+              Download Transfer Form PDF
             </Button>
           </div>
         </div>

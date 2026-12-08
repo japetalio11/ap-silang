@@ -18,6 +18,7 @@ import { useAuthSession } from "@/features/auth/auth-session"
 import { createReferral, getPublicReferral, respondToPublicReferral, type PublicReferralRecord } from "../api"
 import { createZipBlob, safeArchiveName, saveBlob } from "@/lib/zip-download"
 import silangLogo from "@/assets/silang-sidebar.svg"
+import { createReferralPdf, publicReferralSections } from "../referral-pdf"
 import { PageGuide } from "@/components/ui/contextual-tour"
 import {
   attachmentName,
@@ -193,20 +194,13 @@ export function ReferralGatewayPage() {
     }
   }
 
-  const printHandoverSection = (title: string, body: string) => {
-    const printWindow = window.open("", "_blank")
-    if (!printWindow) {
-      toast.error("Allow pop-ups to print this handover")
-      return
-    }
-    printWindow.document.write(`<!doctype html><html><head><title>${title}</title><style>body{font:14px Arial,sans-serif;color:#111;margin:32px}h1{font-size:20px}table{border-collapse:collapse;width:100%;margin-top:16px}td,th{text-align:left;padding:8px;border-bottom:1px solid #ddd}</style></head><body><h1>${title}</h1>${body}<script>window.onload=()=>window.print()</script></body></html>`)
-    printWindow.document.close()
+  const pdfName = patientName.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "maternal-referral"
+  const downloadPdf = (title: string, suffix: string, sections = record ? publicReferralSections(record) : []) => {
+    saveBlob(createReferralPdf(title, sections), `${pdfName}-${suffix}.pdf`)
   }
-  const printClinicalSummary = () => printHandoverSection(`${patientName} · Clinical Summary`, `<p><b>Facility:</b> ${valueOr(record?.referring_facility?.name)} → ${valueOr(record?.destination_facility?.name)}</p><p><b>Risk:</b> ${valueOr(latestVitals?.risk_level, "Not assessed")}</p><p>${fullClinicalSummary}</p>`)
-  const printPrescriptions = () => {
-    const rows = (record?.supplements ?? []).map((item) => `<tr><td>${item.supplement_type}</td><td>${prettyDate(item.date_given)}</td><td>${item.tablets_given_count ?? "Not recorded"}</td><td>${item.is_completed ? "Completed" : "Active"}</td></tr>`).join("")
-    printHandoverSection(`${patientName} · Prescriptions`, `<table><thead><tr><th>Medication / Supplement</th><th>Date</th><th>Quantity</th><th>Status</th></tr></thead><tbody>${rows || "<tr><td colspan='4'>No prescriptions shared.</td></tr>"}</tbody></table>`)
-  }
+  const printClinicalSummary = () => downloadPdf(`${patientName} - Clinical Summary`, "clinical-summary")
+  const printTransferForm = () => downloadPdf(`${patientName} - Transfer Form`, "transfer-form")
+  const printPrescriptions = () => downloadPdf(`${patientName} - Prescriptions`, "prescriptions", publicReferralSections(record!).filter((section) => section.heading === "Transfer details" || section.heading === "Patient information" || section.heading === "Prescriptions and supplements"))
 
   const currentStatus = (record?.status ?? "pending").toLowerCase().replaceAll("_", " ")
   const isAdmitted = ["accepted", "in transit", "admitted", "completed", "transferred"].includes(currentStatus)
@@ -269,13 +263,11 @@ export function ReferralGatewayPage() {
       if (healthFiles.length === 0) {
         healthFiles.push({ name: "Health Records/README.txt", data: new TextEncoder().encode("No health record attachments are available for this referral.") })
       }
-      const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
-      const summaryDocument = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(patientName)} - Clinical Summary</title></head><body><h1>${escapeHtml(patientName)} · Clinical Summary</h1><p><b>Origin:</b> ${escapeHtml(valueOr(record?.referring_facility?.name))}</p><p><b>Destination:</b> ${escapeHtml(valueOr(record?.destination_facility?.name))}</p><p><b>Risk:</b> ${escapeHtml(valueOr(latestVitals?.risk_level, "Not assessed"))}</p><p><b>Referred:</b> ${escapeHtml(prettyDate(record?.date_referred, true))}</p><h2>Clinical notes</h2><p>${escapeHtml(fullClinicalSummary).replaceAll("\n", "<br>")}</p></body></html>`
-      const prescriptionRows = (record?.supplements ?? []).map((item) => `<tr><td>${escapeHtml(item.supplement_type)}</td><td>${escapeHtml(prettyDate(item.date_given))}</td><td>${escapeHtml(item.tablets_given_count ?? "Not recorded")}</td><td>${item.is_completed ? "Completed" : "Active"}</td></tr>`).join("")
-      const prescriptionsDocument = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(patientName)} - Prescriptions</title><style>body{font:14px Arial,sans-serif}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px;border-bottom:1px solid #ddd}</style></head><body><h1>${escapeHtml(patientName)} · Prescriptions</h1><table><thead><tr><th>Medication / Supplement</th><th>Date</th><th>Quantity</th><th>Status</th></tr></thead><tbody>${prescriptionRows || "<tr><td colspan='4'>No prescriptions shared.</td></tr>"}</tbody></table></body></html>`
+      const sections = record ? publicReferralSections(record) : []
       const files = [
-        { name: "Clinical Summary.html", data: new TextEncoder().encode(summaryDocument) },
-        { name: "Prescriptions.html", data: new TextEncoder().encode(prescriptionsDocument) },
+        { name: "Transfer Form.pdf", data: new Uint8Array(await createReferralPdf(`${patientName} - Transfer Form`, sections).arrayBuffer()) },
+        { name: "Clinical Summary.pdf", data: new Uint8Array(await createReferralPdf(`${patientName} - Clinical Summary`, sections).arrayBuffer()) },
+        { name: "Prescriptions.pdf", data: new Uint8Array(await createReferralPdf(`${patientName} - Prescriptions`, sections.filter((section) => section.heading === "Transfer details" || section.heading === "Patient information" || section.heading === "Prescriptions and supplements")).arrayBuffer()) },
         ...healthFiles,
       ]
       const motherName = record?.patient?.name?.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "maternal-records"
@@ -387,7 +379,7 @@ export function ReferralGatewayPage() {
           <ThemeToggleButton isDarkMode={isDarkMode} onToggle={toggleTheme} />
           <div aria-hidden="true" className="mx-1 h-5 border-l border-border" />
           <RefreshButton busy={isRefreshing} label="Refresh referral" onRefresh={() => refreshReferral()} />
-          <Button type="button" variant="outline" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => window.print()}><Printer className="size-3.5" />Print Transfer Form</Button>
+          <Button type="button" variant="outline" className="h-8 gap-1.5 px-2.5 text-xs" onClick={printTransferForm}><Printer className="size-3.5" />Download Transfer Form</Button>
           <Button type="button" disabled={isDownloadingHealthRecords} className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => void downloadReferralHandoverZip()}><Download className="size-3.5" />{isDownloadingHealthRecords ? "Preparing ZIP…" : "Export Referral Handover"}</Button>
           <SheetTrigger asChild>
             <Button type="button" size="sm" className="h-8 gap-1.5 px-2.5 text-xs font-medium lg:hidden">
@@ -412,22 +404,22 @@ export function ReferralGatewayPage() {
     </header>
 
     <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_24rem]">
-      <section aria-label="Referral handover content" className="min-h-0 min-w-0 overflow-y-auto bg-white px-4 py-4 text-foreground dark:bg-black sm:px-5">
+      <section aria-label="Referral handover content" className="min-h-0 min-w-0 overflow-y-auto bg-white px-4 text-foreground dark:bg-black sm:px-5">
         <Tabs defaultValue="summary" className="w-full min-w-0 pb-6">
-          <div className="sticky top-0 z-20 -mx-4 flex w-full min-w-0 items-center justify-between gap-3 bg-white px-4 py-2 dark:bg-black sm:-mx-5 sm:px-5">
+          <div className="sticky top-0 z-20 -mx-4 flex w-[calc(100%+2rem)] min-w-0 items-center justify-between gap-3 border-b bg-white px-4 py-2 shadow-sm dark:bg-black sm:-mx-5 sm:w-[calc(100%+2.5rem)] sm:px-5">
             <TabsList className="h-9 w-max max-w-full justify-start gap-1 overflow-x-auto">
               <TabsTrigger value="summary" className="h-full flex-none px-3 text-xs">Clinical Summary (1)</TabsTrigger>
               <TabsTrigger value="ehr" className="h-full flex-none px-3 text-xs">Health Records ({record.lab_screenings?.length ?? 0})</TabsTrigger>
               <TabsTrigger value="prescriptions" className="h-full flex-none px-3 text-xs">Prescriptions ({record.supplements?.length ?? 0})</TabsTrigger>
             </TabsList>
             <div className="ml-auto flex shrink-0 items-center gap-2">
-              <TabsContent value="summary" className="m-0"><Button size="sm" className="h-8 gap-1.5 text-xs" onClick={printClinicalSummary}><Printer className="size-3.5" />Print Summary</Button></TabsContent>
+              <TabsContent value="summary" className="m-0"><Button size="sm" className="h-8 gap-1.5 text-xs" onClick={printClinicalSummary}><Printer className="size-3.5" />Download Summary PDF</Button></TabsContent>
               <TabsContent value="ehr" className="m-0"><Button disabled={downloadableEhrRecords.length === 0 || isDownloadingHealthRecords} onClick={() => void downloadHealthRecordsZip()} className="h-8 gap-1.5 px-2.5 text-xs"><Download className="size-3.5" />{isDownloadingHealthRecords ? "Preparing ZIP…" : "Download Health Records"}</Button></TabsContent>
-              <TabsContent value="prescriptions" className="m-0"><Button className="h-8 gap-1.5 px-2.5 text-xs" onClick={printPrescriptions}><Printer className="size-3.5" />Print Prescriptions</Button></TabsContent>
+              <TabsContent value="prescriptions" className="m-0"><Button className="h-8 gap-1.5 px-2.5 text-xs" onClick={printPrescriptions}><Printer className="size-3.5" />Download Prescriptions PDF</Button></TabsContent>
             </div>
           </div>
 
-          <TabsContent value="summary" className="mt-4 min-w-0">
+          <TabsContent value="summary" className="mt-0 min-w-0 pt-4">
             <div className="space-y-6">
               <section aria-labelledby="handover-clinical-summary">
                 <div className="flex items-center justify-between gap-3">
@@ -494,10 +486,10 @@ export function ReferralGatewayPage() {
             </div>
           </TabsContent>
 
-          <TabsContent value="ehr" className="mt-4 min-w-0">
+          <TabsContent value="ehr" className="mt-0 min-w-0 pt-4">
             <HandoverTable headers={["Test", "Date", "Result", "File / Notes", ""]} rows={ehrRows} emptyTitle="No health records shared" emptyDescription="Laboratory results and attached records included with this referral will appear here." />
           </TabsContent>
-          <TabsContent value="prescriptions" className="mt-4 min-w-0">
+          <TabsContent value="prescriptions" className="mt-0 min-w-0 pt-4">
             <HandoverTable headers={["Medication / Supplement", "Date", "Quantity", "Status"]} rows={prescriptionRows} emptyTitle="No prescriptions shared" emptyDescription="Prescriptions and supplements included with this referral will appear here." />
           </TabsContent>
         </Tabs>
