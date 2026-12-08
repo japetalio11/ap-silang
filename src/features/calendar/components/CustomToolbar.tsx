@@ -1,3 +1,4 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 // import { ToolbarProps } from "react-big-calendar"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -8,7 +9,6 @@ import {
   ChevronRight, 
   PlusCircle, 
   Download, 
-  RefreshCw, 
   Filter,
   RotateCcw,
 } from "lucide-react"
@@ -90,9 +90,7 @@ export function CustomToolbar(props: CustomToolbarProps) {
             </ExportCalendarModal>
           <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="outline" size="icon" onClick={onRefresh} aria-label="Refresh calendar" className="size-8 border-sidebar-border">
-                  <RefreshCw className="size-3.5" />
-                </Button>
+                <RefreshButton label="Refresh appointments" onRefresh={onRefresh} />
               </TooltipTrigger>
               <TooltipContent>Refresh</TooltipContent>
             </Tooltip>

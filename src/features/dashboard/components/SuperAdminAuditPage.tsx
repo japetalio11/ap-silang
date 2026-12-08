@@ -1,5 +1,6 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Download, FileText, PlusCircle, RefreshCw, RotateCcw, Search, ShieldAlert } from "lucide-react"
+import { Download, FileText, PlusCircle, RotateCcw, Search, ShieldAlert } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -130,7 +131,7 @@ export function SuperAdminAuditPage() {
         )}
         <div className="ml-auto flex items-center gap-2 sm:hidden">
           <Button variant="outline" className="size-8" size="icon" aria-label="Export audit trail" onClick={exportAuditCsv} disabled={loading || filteredLogs.length === 0}><Download className="size-3.5" /></Button>
-          <Button variant="outline" className="size-8" size="icon" aria-label="Refresh audit trail" onClick={loadLogs} disabled={loading}><RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /></Button>
+          <RefreshButton label="Refresh audit trail" onRefresh={loadLogs} />
         </div>
         </div>
         <div className="ml-auto hidden items-center gap-2 sm:flex">
@@ -145,19 +146,7 @@ export function SuperAdminAuditPage() {
           >
             <Download className="size-3.5" />
           </Button>
-          <Button
-            variant="outline"
-            className="size-8"
-            size="icon"
-            aria-label="Refresh audit trail"
-            title="Refresh audit trail"
-            onClick={() => {
-              loadLogs()
-            }}
-            disabled={loading}
-          >
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-          </Button>
+          <RefreshButton label="Refresh audit trail" onRefresh={() => loadLogs()} />
         </div>
       </div>
       </div>

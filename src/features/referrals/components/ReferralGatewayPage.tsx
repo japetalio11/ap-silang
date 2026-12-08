@@ -1,6 +1,7 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from "react"
 import { useParams } from "react-router-dom"
-import { Activity, Building2, CalendarDays, Clock3, Download, HeartPulse, Hospital, MapPin, Printer, RefreshCw, ShieldCheck } from "lucide-react"
+import { Activity, Building2, CalendarDays, Clock3, Download, HeartPulse, Hospital, MapPin, Printer, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -14,7 +15,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
 import { z } from "zod"
 import { useAuthSession } from "@/features/auth/auth-session"
-import { useTheme } from "@/components/theme-provider"
 import { createReferral, getPublicReferral, respondToPublicReferral, type PublicReferralRecord } from "../api"
 import { createZipBlob, safeArchiveName, saveBlob } from "@/lib/zip-download"
 import silangLogo from "@/assets/silang-sidebar.svg"
@@ -42,7 +42,7 @@ const initiateReferralSchema = z.object({
 export function ReferralGatewayPage() {
   const { identifier = "" } = useParams()
   const { session } = useAuthSession()
-  const { theme, setTheme } = useTheme()
+  const [isDarkMode, setIsDarkMode] = useState(() => localStorage.getItem("referral_theme") === "dark")
   const [record, setRecord] = useState<PublicReferralRecord | null>(null)
   const [pin, setPin] = useState(() => new URLSearchParams(window.location.search).get("pin") ?? "")
   const [isLoading, setIsLoading] = useState(true)
@@ -62,26 +62,24 @@ export function ReferralGatewayPage() {
   const [isCreatingReferral, setIsCreatingReferral] = useState(false)
 
   useLayoutEffect(() => {
-    const previousTheme = localStorage.getItem("theme") as "light" | "dark" | "system" | null
-    const targetTheme = "dark"
-    document.documentElement.classList.remove("light", "dark")
-    document.documentElement.classList.add(targetTheme)
-    setTheme(targetTheme)
-    return () => {
-      if (previousTheme && (previousTheme === "light" || previousTheme === "dark" || previousTheme === "system")) {
-        setTheme(previousTheme)
-      }
+    const root = document.documentElement
+    const previousTheme = root.classList.contains("dark") ? "dark" : "light"
+    const applyReferralTheme = (dark: boolean) => {
+      root.classList.remove("light", "dark")
+      root.classList.add(dark ? "dark" : "light")
     }
-  }, [setTheme])
-
-  const isDarkMode = theme === "dark" || (theme !== "light" && typeof document !== "undefined" && document.documentElement.classList.contains("dark"))
+    applyReferralTheme(isDarkMode)
+    return () => applyReferralTheme(previousTheme === "dark")
+  }, [])
 
   const toggleTheme = () => {
-    const nextTheme = isDarkMode ? "light" : "dark"
-    document.documentElement.classList.remove("light", "dark")
-    document.documentElement.classList.add(nextTheme)
-    setTheme(nextTheme)
-    localStorage.setItem("referral_theme", nextTheme)
+    setIsDarkMode((current) => {
+      const next = !current
+      localStorage.setItem("referral_theme", next ? "dark" : "light")
+      document.documentElement.classList.remove("light", "dark")
+      document.documentElement.classList.add(next ? "dark" : "light")
+      return next
+    })
   }
 
   const load = useCallback(async (currentPin?: string, quiet = false) => {
@@ -388,7 +386,7 @@ export function ReferralGatewayPage() {
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <ThemeToggleButton isDarkMode={isDarkMode} onToggle={toggleTheme} />
           <div aria-hidden="true" className="mx-1 h-5 border-l border-border" />
-          <Button type="button" variant="outline" size="icon" className="size-8" aria-label="Refresh referral" title="Refresh referral" disabled={isRefreshing} onClick={() => void refreshReferral()}><RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin" : ""}`} /></Button>
+          <RefreshButton busy={isRefreshing} label="Refresh referral" onRefresh={() => refreshReferral()} />
           <Button type="button" variant="outline" className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => window.print()}><Printer className="size-3.5" />Print Transfer Form</Button>
           <Button type="button" disabled={isDownloadingHealthRecords} className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => void downloadReferralHandoverZip()}><Download className="size-3.5" />{isDownloadingHealthRecords ? "Preparing ZIP…" : "Export Referral Handover"}</Button>
           <SheetTrigger asChild>

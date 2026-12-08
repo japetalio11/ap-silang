@@ -284,7 +284,7 @@ export function SuperAdminStaffDetailPage() {
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => { setTargetFacilityId(""); setTransferDialogOpen(true) }}><ArrowRightLeft className="size-3.5" />Transfer Facility</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => { setNewPassword(""); setPasswordDialogOpen(true) }}><KeyRound className="size-3.5" />Reset Password</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void loadStaff()}><RefreshCw className="size-3.5" />Refresh</DropdownMenuItem>
+                <DropdownMenuItem disabled={loading} onSelect={() => { void loadStaff().then(() => toast.success("Staff refreshed")) }}><RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />Refresh</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant={staff.status === "Active" ? "destructive" : "default"} onSelect={() => staff.status === "Active" ? setDeactivateDialogOpen(true) : void changeActiveStatus(true)}>
                   {staff.status === "Active" ? <UserX className="size-3.5" /> : <UserCheck className="size-3.5" />}

@@ -1,6 +1,7 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { Building2, Download, Edit2, ExternalLink, Hospital, PlusCircle, RefreshCw, RotateCcw, Search, Wifi, ShieldCheck, Bell, Database, X, PowerOff } from "lucide-react"
+import { Building2, Download, Edit2, ExternalLink, Hospital, PlusCircle, RotateCcw, Search, Wifi, ShieldCheck, Bell, Database, X, PowerOff } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -410,20 +411,7 @@ function FacilityManagementPage({ kind }: { kind: FacilityKind }) {
           >
             <Download className="size-4" />
           </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-8"
-            aria-label="Refresh"
-            title="Refresh"
-            disabled={loading}
-            onClick={() => {
-              loadData()
-              toast.success(`${title} refreshed`)
-            }}
-          >
-            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
-          </Button>
+          <RefreshButton label="Refresh" onRefresh={() => loadData()} />
           <Button size="sm" className="h-8 gap-1.5" onClick={() => openCreate()}>
             <PlusCircle className="size-4" />
             Add {singular}

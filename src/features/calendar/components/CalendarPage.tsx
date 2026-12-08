@@ -280,7 +280,7 @@ export function CalendarPage() {
           filters={filters}
           filterOptions={filterOptions}
           onFiltersChange={setFilters}
-          onRefresh={() => void loadCalendarData(true)}
+          onRefresh={() => loadCalendarData()}
           events={visibleEvents}
         />
       </div>

@@ -1,3 +1,4 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useEffect, useMemo, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import {
@@ -17,7 +18,6 @@ import {
   Phone,
   PowerOff,
   PlusCircle,
-  RefreshCw,
   RotateCcw,
   Search,
   Shield,
@@ -827,9 +827,7 @@ export function SuperAdminFacilityDetailPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon" className="size-8" aria-label="Refresh facility" title="Refresh facility" onClick={() => void loadData()}>
-            <RefreshCw className="size-4" />
-          </Button>
+          <RefreshButton label="Refresh facility" onRefresh={() => loadData()} />
           <Button size="sm" className="h-8 gap-1.5 whitespace-nowrap" onClick={() => {
             setEditForm({ facility_name: data.facility_name, type: normalizeFacilityType(data.type), address: data.address, contact_number: data.contact_number, email: data.email })
             setEditDialogOpen(true)

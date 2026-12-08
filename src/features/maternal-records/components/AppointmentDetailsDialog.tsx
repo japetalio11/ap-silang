@@ -1,12 +1,12 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useState, type ReactNode } from "react"
-import { Activity, Baby, Ban, CalendarClock, CalendarDays, ClipboardList, Download, FileText, HeartPulse, Pencil, Plus, RefreshCw, Scale, Search, ShieldCheck, Thermometer, Trash2, UserRound, X, type LucideIcon } from "lucide-react"
+import { Activity, Baby, Ban, CalendarClock, CalendarDays, ClipboardList, Download, FileText, HeartPulse, Pencil, Plus, Scale, Search, ShieldCheck, Thermometer, Trash2, UserRound, X, type LucideIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { DrawerHeading } from "@/components/ui/drawer-heading"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -88,7 +88,7 @@ function PrescriptionTable({ supplements, onAddPrescription, onRefresh }: { supp
       </Select>
       <div className="ml-auto flex items-center gap-1.5">
         <Button type="button" variant="outline" size="icon" aria-label="Export prescriptions" onClick={exportCsv} className="size-8"><Download className="size-3.5" /></Button>
-        <Button type="button" variant="outline" size="icon" aria-label="Refresh prescriptions" onClick={onRefresh} className="size-8"><RefreshCw className="size-3.5" /></Button>
+        <RefreshButton label="Refresh prescriptions" onRefresh={onRefresh} />
         {onAddPrescription && <Button type="button" onClick={onAddPrescription} className="h-8 gap-1.5 px-2.5 text-xs"><Plus className="size-3.5" />Add Prescription</Button>}
       </div>
     </div>
@@ -140,6 +140,8 @@ export function AppointmentDetailsDialog({
   onAddPrescription,
   onRefresh,
   readOnly = false,
+  preventDismiss = false,
+  children,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -154,6 +156,8 @@ export function AppointmentDetailsDialog({
   onAddPrescription?: () => void
   onRefresh?: () => void
   readOnly?: boolean
+  preventDismiss?: boolean
+  children?: ReactNode
 }) {
   const appointmentDate = appointment?.appointment_date ? new Date(appointment.appointment_date) : null
   const appointmentDateLabel = appointmentDate && !Number.isNaN(appointmentDate.getTime()) ? `${appointmentDate.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}${appointment?.appointment_time ? ` at ${appointment.appointment_time}` : ""}` : "Date not recorded"
@@ -181,16 +185,16 @@ export function AppointmentDetailsDialog({
     consultation?.has_pallor && "Severe pallor",
     consultation?.danger_signs_observed,
   ].filter(Boolean)
-  return <Sheet open={open} onOpenChange={onOpenChange}>
-    <SheetContent side="right" showCloseButton={false} overlayClassName="bg-transparent backdrop-blur-none supports-backdrop-filter:backdrop-blur-none" style={{ width: "min(92vw, 800px)", maxWidth: "800px" }} className="!w-[min(92vw,800px)] !max-w-[800px] gap-0 overflow-hidden border-sidebar-border bg-background p-0 text-foreground">
+  return <Sheet open={open} onOpenChange={(nextOpen) => { if (!nextOpen && preventDismiss) return; onOpenChange(nextOpen) }}>
+    <SheetContent side="right" showCloseButton={false} onPointerDownOutside={(event) => { if (preventDismiss) event.preventDefault() }} onFocusOutside={(event) => { if (preventDismiss) event.preventDefault() }} onInteractOutside={(event) => { if (preventDismiss) event.preventDefault() }} onEscapeKeyDown={(event) => { if (preventDismiss) event.preventDefault() }} overlayClassName="bg-transparent backdrop-blur-none supports-backdrop-filter:backdrop-blur-none" style={{ width: "min(92vw, 800px)", maxWidth: "800px" }} className="!w-[min(92vw,800px)] !max-w-[800px] gap-0 overflow-hidden border-sidebar-border bg-background p-0 text-foreground">
       <DrawerHeading
         icon={CalendarClock}
         title={<span className="truncate">{patientName} <span className="font-normal text-muted-foreground">— {appointment ? "Appointment Details" : "Consultation Details"}</span></span>}
         description={appointment ? `${appointment.appointment_type ?? "Appointment"} · ${appointmentDateLabel}` : `Visit #${consultation?.visit_number ?? "—"} · ${visitDateLabel}`}
         trailing={<>
-          <TooltipProvider delayDuration={500}><Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" aria-label="Close appointment details" onClick={() => onOpenChange(false)} className="size-8 shrink-0 text-muted-foreground">
+          <Button variant="ghost" size="icon" aria-label="Close appointment details" onClick={() => onOpenChange(false)} className="size-8 shrink-0 text-muted-foreground" title="Close appointment details">
             <X className="size-4" />
-          </Button></TooltipTrigger><TooltipContent>Close appointment details</TooltipContent></Tooltip></TooltipProvider>
+          </Button>
         </>}
         className="px-4 sm:px-5"
       />
@@ -253,6 +257,8 @@ export function AppointmentDetailsDialog({
           </section>
         </TabsContent>
       </Tabs>
+
+      {children}
 
       {!readOnly && (appointment || consultation) && (onEdit || onDelete || onCancel) && (
         <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-border bg-background/95 px-5 py-3 backdrop-blur-sm">

@@ -1,6 +1,7 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useEffect, useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { Activity, ArrowRight, ArrowRightLeft, Download, Hospital, PlusCircle, RefreshCw, RotateCcw, Search, Users } from "lucide-react"
+import { Activity, ArrowRight, ArrowRightLeft, Download, Hospital, PlusCircle, RotateCcw, Search, Users } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -161,7 +162,7 @@ export function SuperAdminOverviewPage() {
           </Select>
           <div className="ml-auto flex items-center gap-2">
             <Button variant="outline" size="icon" aria-label="Export facilities" title="Export facilities" className="size-8 border-sidebar-border" onClick={exportFacilities} disabled={loading || filteredFacilities.length === 0}><Download className="size-3.5" /></Button>
-            <Button variant="outline" size="icon" aria-label="Refresh overview" title="Refresh overview" className="size-8 border-sidebar-border" onClick={loadOverview} disabled={loading}><RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /></Button>
+            <RefreshButton label="Refresh overview" onRefresh={loadOverview} />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

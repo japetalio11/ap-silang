@@ -1,3 +1,4 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import type { ReactNode } from "react"
 import type { LucideIcon } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -16,7 +17,6 @@ import {
   MoreHorizontal,
   Pencil,
   PlusCircle,
-  RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -541,6 +541,7 @@ export function MaternalProfilePage() {
   useEffect(() => {
     if (!session?.token || !motherId) return
     let active = true
+    setIsProfileLoading(true)
     getMaternalProfile(session.token, motherId)
       .then(({ result }) => {
         if (!active) return
@@ -604,6 +605,46 @@ export function MaternalProfilePage() {
       .then(({ result }) => setReferralFacilities(Array.isArray(result) ? result : []))
       .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Unable to load receiving facilities"))
   }, [isReferralOpen])
+
+  const refreshHistoryTable = async (tab = historyTab) => {
+    if (!session?.token || !motherId) throw new Error("Sign in again to refresh records.")
+    const { result } = await getMaternalProfile(session.token, motherId)
+    const pregnancies = result.pregnancies ?? []
+    if (tab === "appointments") {
+        setAppointmentRowsState((result.appointments ?? []).map((appointment) => [
+          `${formatRecordDate(appointment.appointment_date)} · ${appointment.appointment_time || "Time not set"}`,
+          appointment.appointment_type || "Appointment",
+          <StatusBadge key={appointment.appointment_id} status={appointment.status || "Scheduled"} label={formatStatusLabel(appointment.status)} />,
+        ]))
+
+      setMaternalRecord((current) => current ? { ...current, appointments: result.appointments } : current)
+    } else if (tab === "pregnancies") {
+        setPregnancyRowsState(pregnancies.map((pregnancy) => {
+          const lmp = pregnancy.lmp_date ? new Date(pregnancy.lmp_date) : null
+          const days = lmp && !Number.isNaN(lmp.getTime()) ? Math.max(0, Math.floor((Date.now() - lmp.getTime()) / 86_400_000)) : null
+          const aog = days === null ? "—" : `${Math.floor(days / 7)}w ${days % 7}d`
+          return [`G${pregnancy.gravida ?? "—"} P${pregnancy.parity ?? "—"}`, formatRecordDate(pregnancy.lmp_date), formatRecordDate(pregnancy.edd_date), aog, <StatusBadge key={pregnancy.pregnancy_id} status={pregnancy.pregnancy_status || "Active"} />]
+        }))
+
+      setMaternalRecord((current) => current ? { ...current, pregnancies: result.pregnancies } : current)
+    } else if (tab === "deliveries") {
+        setDeliveryEntries(pregnancies.flatMap((pregnancy) => (pregnancy.deliveryOutcomes ?? []).map((delivery) => ({ delivery, pregnancy }))))
+
+    } else if (tab === "ehr") {
+        setLaboratoryRowsState((result.labRecords ?? []).map((lab) => [
+          getAttachmentName(lab.file_url, lab.screening_type || "Health record"),
+          "",
+          lab.screening_type || "Laboratory screening",
+          formatRecordDate(lab.date_of_screening),
+          lab.result || "",
+          "—",
+          lab.screening_id,
+        ]))
+      setMaternalRecord((current) => current ? { ...current, labRecords: result.labRecords } : current)
+    } else if (tab === "prescriptions") {
+      setMaternalRecord((current) => current ? { ...current, supplements: result.supplements } : current)
+    }
+  }
 
   const refreshProfile = () => setProfileRevision((revision) => revision + 1)
 
@@ -1425,7 +1466,7 @@ export function MaternalProfilePage() {
                 <TooltipProvider>
                     <div className="ml-auto flex shrink-0 items-center gap-2">
                     <Button variant="outline" size="icon" aria-label="Export clinical record" title="Export clinical record" onClick={() => setIsEhrExportOpen(true)} className="size-8 shrink-0 border-sidebar-border"><Download className="size-3.5" /></Button>
-                    <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Refresh clinical history" onClick={refreshProfile} className="size-8 border-sidebar-border"><RefreshCw className="size-3.5" /></Button></TooltipTrigger><TooltipContent>Refresh</TooltipContent></Tooltip>
+                    <Tooltip><TooltipTrigger asChild><RefreshButton label={`Refresh ${{ appointments: "appointments", deliveries: "deliveries", pregnancies: "pregnancies", ehr: "health records", prescriptions: "prescriptions" }[historyTab] ?? "clinical history"}`} onRefresh={() => refreshHistoryTable()} /></TooltipTrigger><TooltipContent>Refresh</TooltipContent></Tooltip>
                     {!isSuperAdminView && (
                       <>
                         {historyTab === "deliveries" && <Button onClick={() => setIsDeliveryDialogOpen(true)} className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"><Baby className="size-3.5" />Record Delivery</Button>}
@@ -1733,14 +1774,17 @@ export function MaternalProfilePage() {
       />
       <AppointmentDetailsDialog
         open={isAppointmentDetailsOpen}
-        onOpenChange={setIsAppointmentDetailsOpen}
+        onOpenChange={(open) => {
+          if (!open && isPrescriptionOpen) return
+          setIsAppointmentDetailsOpen(open)
+        }}
         patientName={patientName}
         appointment={selectedAppointment}
         pregnancy={appointmentPregnancy}
         consultation={appointmentVisit}
         supplements={appointmentSupplements}
         onAddPrescription={!isSuperAdminView ? () => setIsPrescriptionOpen(true) : undefined}
-        onRefresh={() => { void refreshProfile() }}
+        onRefresh={() => refreshHistoryTable("prescriptions")}
         onEdit={!isSuperAdminView && (selectedAppointment || appointmentVisit) ? () => {
           setAppointmentForEdit(selectedAppointment ?? null)
           setVisitForEdit(appointmentVisit ?? null)
@@ -1758,7 +1802,17 @@ export function MaternalProfilePage() {
           }
         } : undefined}
         readOnly={isSuperAdminView}
-      />
+        preventDismiss={isPrescriptionOpen}
+      >
+        {maternalRecord && <CreatePrescriptionDialog
+          open={isPrescriptionOpen}
+          onOpenChange={setIsPrescriptionOpen}
+          patientName={patientName}
+          motherId={maternalRecord.mother_id}
+          pregnancies={maternalRecord.pregnancies ?? []}
+          onSuccess={refreshProfile}
+        />}
+      </AppointmentDetailsDialog>
       <EhrRecordPreview key={previewEhrRecord?.screening_id ?? "closed"} record={previewEhrRecord} onClose={() => setPreviewEhrRecord(null)} />
       {!isSuperAdminView && (
         <>
@@ -1809,14 +1863,6 @@ export function MaternalProfilePage() {
             facilityId={session?.user?.facility_id}
             onCreate={handleScheduleAppointment}
           />
-          {maternalRecord && <CreatePrescriptionDialog
-            open={isPrescriptionOpen}
-            onOpenChange={setIsPrescriptionOpen}
-            patientName={patientName}
-            motherId={maternalRecord.mother_id}
-            pregnancies={maternalRecord.pregnancies ?? []}
-            onSuccess={refreshProfile}
-          />}
           <LaboratoryRecordDialog open={isLabRecordOpen} onOpenChange={setIsLabRecordOpen} pregnancies={maternalRecord.pregnancies ?? []} onSave={handleSaveLabRecord} />
           <NewPregnancyDialog open={isNewPregnancyOpen} onOpenChange={setIsNewPregnancyOpen} onSubmit={handleCreatePregnancy} birthDate={maternalRecord.birth_date} />
           <ChangeStaffDialog open={isChangeStaffOpen} onOpenChange={setIsChangeStaffOpen} patientName={patientName} staff={staffOptions} currentStaff={maternalRecord.assignedWorker} isLoading={isStaffLoading} onAssign={handleAssignStaff} />

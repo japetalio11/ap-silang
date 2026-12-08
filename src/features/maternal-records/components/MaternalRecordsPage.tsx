@@ -1,3 +1,4 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -20,7 +21,6 @@ import {
   Download,
   PlusCircle,
   QrCode,
-  RefreshCw,
   RotateCcw,
   Search,
   UserPlus,
@@ -380,9 +380,7 @@ export function MaternalRecordsPage() {
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
-            <Button variant="outline" size="icon" aria-label="Refresh maternal records" onClick={() => void loadRecords(true)} disabled={isRefreshing} className="size-8 border-sidebar-border">
-                      <RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-                    </Button>
+            <RefreshButton busy={isRefreshing} label="Refresh maternal records" onRefresh={() => loadRecords()} />
                   </TooltipTrigger>
                   <TooltipContent>Refresh</TooltipContent>
                 </Tooltip>

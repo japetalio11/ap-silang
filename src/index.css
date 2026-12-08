@@ -461,3 +461,14 @@
     animation: none !important;
   }
 }
+
+/* Tab strips keep overflow navigation without displaying a scrollbar. */
+[data-slot="tabs-list"],
+:where([class*="overflow-x-auto"]):has(> [data-slot="tabs-list"]) {
+  scrollbar-width: none;
+}
+
+[data-slot="tabs-list"]::-webkit-scrollbar,
+:where([class*="overflow-x-auto"]):has(> [data-slot="tabs-list"])::-webkit-scrollbar {
+  display: none;
+}

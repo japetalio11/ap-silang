@@ -1,10 +1,10 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import * as React from "react"
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Download,
-  RefreshCw,
   PlusCircle,
   UserPlus,
   RotateCcw,
@@ -227,7 +227,7 @@ export function TeamManagementPage() {
           </div>
           <div className="flex shrink-0 items-center justify-end gap-2">
             <TooltipProvider delayDuration={500}><Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Export staff" onClick={exportStaff} disabled={loading || filteredStaff.length === 0} className="hidden size-8 border-sidebar-border md:flex"><Download className="size-3.5" /></Button></TooltipTrigger><TooltipContent>Export CSV</TooltipContent></Tooltip></TooltipProvider>
-            <TooltipProvider delayDuration={500}><Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Refresh team" onClick={() => void loadStaff()} disabled={loading} className="hidden size-8 border-sidebar-border md:flex"><RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /></Button></TooltipTrigger><TooltipContent>Refresh staff</TooltipContent></Tooltip></TooltipProvider>
+            <TooltipProvider delayDuration={500}><Tooltip><TooltipTrigger asChild><RefreshButton label="Refresh team" onRefresh={() => loadStaff()} /></TooltipTrigger><TooltipContent>Refresh staff</TooltipContent></Tooltip></TooltipProvider>
             <InviteTeamMemberModal>
               <Button className="h-8 shrink-0 gap-1.5 px-2.5 text-xs font-medium"><UserPlus className="size-3.5" />Add Staff Member</Button>
             </InviteTeamMemberModal>

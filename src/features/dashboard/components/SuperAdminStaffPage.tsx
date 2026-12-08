@@ -1,3 +1,4 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useEffect, useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import {
@@ -6,7 +7,6 @@ import {
   MoreVertical,
   Download,
   PlusCircle,
-  RefreshCw,
   RotateCcw,
   Search,
   Shield,
@@ -240,7 +240,7 @@ export function SuperAdminStaffPage() {
         </Tabs>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="outline" size="icon" className="size-8" onClick={exportStaff} disabled={loading || filteredStaff.length === 0} aria-label="Export staff" title="Export staff"><Download className="size-4" /></Button>
-          <Button variant="outline" size="icon" className="size-8" onClick={loadData} disabled={loading} aria-label="Refresh staff" title="Refresh staff"><RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /></Button>
+          <RefreshButton label="Refresh staff" onRefresh={loadData} />
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2">

@@ -1,10 +1,10 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useCallback, useEffect, useState } from "react"
 import {
   ArrowLeftRight,
   Copy,
   Download,
   PlusCircle,
-  RefreshCw,
   RotateCcw,
   Search,
 } from "lucide-react"
@@ -321,7 +321,7 @@ export function ReferralsPage() {
           <div className="flex shrink-0 items-center justify-end gap-2">
             <TooltipProvider delayDuration={500}>
               <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Export referrals" onClick={exportReferrals} className="size-8 border-sidebar-border"><Download className="size-3.5" /></Button></TooltipTrigger><TooltipContent>Export referrals</TooltipContent></Tooltip>
-              <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Refresh referrals" disabled={isRefreshing} onClick={() => void loadReferralData(true)} className="size-8 border-sidebar-border"><RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin" : ""}`} /></Button></TooltipTrigger><TooltipContent>Refresh referrals</TooltipContent></Tooltip>
+              <Tooltip><TooltipTrigger asChild><RefreshButton busy={isRefreshing} label="Refresh referrals" onRefresh={() => loadReferralData()} /></TooltipTrigger><TooltipContent>Refresh referrals</TooltipContent></Tooltip>
             </TooltipProvider>
             <Button type="button" onClick={openCreateReferral} className="h-8 shrink-0 gap-1.5 px-2.5 text-xs font-medium"><PlusCircle className="size-3.5" />Create Referral</Button>
           </div>

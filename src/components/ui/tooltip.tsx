@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 import { TooltipTriggerContext } from "@/components/ui/tooltip-context"
 
 function TooltipProvider({
-  delayDuration = 0,
+  delayDuration = 500,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
   return (
@@ -26,9 +26,23 @@ function Tooltip({
 }
 
 function TooltipTrigger({
+  onFocus,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  return <TooltipTriggerContext.Provider value={true}><TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} /></TooltipTriggerContext.Provider>
+  return (
+    <TooltipTriggerContext.Provider value={true}>
+      <TooltipPrimitive.Trigger
+        data-slot="tooltip-trigger"
+        {...props}
+        onFocus={(event) => {
+          onFocus?.(event)
+          // Tooltips are supplemental hover hints; keyboard focus must not
+          // open them automatically when dialogs and drawers move focus.
+          event.preventDefault()
+        }}
+      />
+    </TooltipTriggerContext.Provider>
+  )
 }
 
 function TooltipContent({

@@ -1,3 +1,4 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import {
@@ -272,7 +273,7 @@ export function DashboardPage() {
                     <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Export appointments" className="size-8 border-sidebar-border"><Download className="size-3.5" /></Button></TooltipTrigger><TooltipContent>Export</TooltipContent></Tooltip>
                   </div>
                 </ExportCalendarModal>
-                <Tooltip><TooltipTrigger asChild><Button variant="outline" size="icon" aria-label="Refresh appointments" disabled={isRefreshing || isLoading} onClick={() => void loadDashboardData(true)} className="size-8 border-sidebar-border"><RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin" : ""}`} /></Button></TooltipTrigger><TooltipContent>Refresh</TooltipContent></Tooltip>
+                <Tooltip><TooltipTrigger asChild><RefreshButton busy={isRefreshing} label="Refresh appointments" onRefresh={() => loadDashboardData()} /></TooltipTrigger><TooltipContent>Refresh</TooltipContent></Tooltip>
                 <Button onClick={() => navigate("/dashboard/calendar")} className="h-8 shrink-0 gap-1.5 px-2.5 text-xs font-medium"><CalendarPlus className="size-3.5" />Schedule Appointment</Button>
               </div>
             </TooltipProvider>

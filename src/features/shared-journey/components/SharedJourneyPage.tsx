@@ -1,6 +1,7 @@
+import { RefreshButton } from "@/components/ui/refresh-button"
 import { useCallback, useEffect, useLayoutEffect, useState, type FormEvent } from "react"
 import { useParams } from "react-router-dom"
-import { Activity, Building2, CalendarDays, Clock3, Download, Droplets, HeartPulse, Printer, RefreshCw, ShieldCheck, UserRound } from "lucide-react"
+import { Activity, Building2, CalendarDays, Clock3, Download, Droplets, HeartPulse, Printer, ShieldCheck, UserRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -48,16 +49,11 @@ export function SharedJourneyPage() {
   const [isMobileInfoOpen, setIsMobileInfoOpen] = useState(false)
 
   useLayoutEffect(() => {
-    const previousTheme = localStorage.getItem("theme") as "light" | "dark" | "system" | null
-    const targetTheme = "dark"
+    const savedTheme = localStorage.getItem("referral_theme")
+    const targetTheme = savedTheme === "dark" ? "dark" : "light"
     document.documentElement.classList.remove("light", "dark")
     document.documentElement.classList.add(targetTheme)
     setTheme(targetTheme)
-    return () => {
-      if (previousTheme && (previousTheme === "light" || previousTheme === "dark" || previousTheme === "system")) {
-        setTheme(previousTheme)
-      }
-    }
   }, [setTheme])
 
   const isDarkMode = theme === "dark" || (theme !== "light" && typeof document !== "undefined" && document.documentElement.classList.contains("dark"))
@@ -357,7 +353,7 @@ export function SharedJourneyPage() {
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <ThemeToggleButton isDarkMode={isDarkMode} onToggle={toggleTheme} />
             <div aria-hidden="true" className="mx-1 h-5 border-l border-border" />
-            <Button type="button" variant="outline" size="icon" className="size-8" aria-label="Refresh journey" title="Refresh journey" disabled={isRefreshing} onClick={() => void refreshJourney()}><RefreshCw className={`size-3.5 ${isRefreshing ? "animate-spin" : ""}`} /></Button>
+            <RefreshButton busy={isRefreshing} label="Refresh journey" onRefresh={() => refreshJourney()} />
             <Button type="button" variant="outline" className="hidden h-8 gap-1.5 px-2.5 text-xs sm:inline-flex" onClick={() => window.print()}><Printer className="size-3.5" />Print Summary</Button>
             <Button type="button" disabled={isDownloadingHealthRecords} className="h-8 gap-1.5 px-2.5 text-xs" onClick={() => void downloadJourneyZip()}><Download className="size-3.5" />{isDownloadingHealthRecords ? "Preparing ZIP…" : "Export Journey"}</Button>
             <SheetTrigger asChild>
