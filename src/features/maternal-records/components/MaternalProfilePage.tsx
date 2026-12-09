@@ -66,7 +66,7 @@ import {
   deletePregnancy,
   deletePrenatalVisit,
   getLatestMaternalPregnancy,
-  getLatestPrenatalVisit,
+  getLatestMotherVisit,
   getMaternalProfile,
   getMaternalStaff,
   normalizeMaternalRisk,
@@ -577,6 +577,14 @@ export function MaternalProfilePage() {
   }, [session?.token, motherId, profileRevision])
 
   useEffect(() => {
+    const handleRecordsUpdated = () => setProfileRevision((revision) => revision + 1)
+    window.addEventListener("silang:maternal-records-updated", handleRecordsUpdated)
+    return () => {
+      window.removeEventListener("silang:maternal-records-updated", handleRecordsUpdated)
+    }
+  }, [])
+
+  useEffect(() => {
     const handleOpenConsultation = () => setIsVitalsOpen(true)
     window.addEventListener("silang:open-log-consultation", handleOpenConsultation)
     const searchParams = new URLSearchParams(window.location.search)
@@ -751,7 +759,9 @@ export function MaternalProfilePage() {
 
   const confirmRiskOverride = async (password: string) => {
     if (!session?.token || !session.user.user_id || !pendingRiskOverride) throw new Error("Risk override details are missing. Please start again.")
-    await verifyCurrentUserPassword(session.token, session.user.user_id, password)
+    if (typeof navigator === "undefined" || navigator.onLine) {
+      await verifyCurrentUserPassword(session.token, session.user.user_id, password)
+    }
     await handleRiskOverride(pendingRiskOverride.riskLevel, pendingRiskOverride.reason)
     setPendingRiskOverride(null)
   }
@@ -796,6 +806,7 @@ export function MaternalProfilePage() {
       values.additionalSigns.trim(),
     ].filter(Boolean).join("; ")
     await registerPrenatalVisit(session.token, {
+      mother_id: maternalRecord?.mother_id ?? motherId,
       pregnancy_id: values.pregnancyId,
       health_worker_id: session.user.user_id,
       visit_number: Number(values.visitNumber),
@@ -863,6 +874,7 @@ export function MaternalProfilePage() {
     if (!session?.token) throw new Error("Your session has expired. Sign in again.")
     await registerPrenatalVisit(session.token, {
       ...input,
+      mother_id: input.mother_id || maternalRecord?.mother_id || motherId,
       health_worker_id: input.health_worker_id || session.user.user_id,
     })
     refreshProfile()
@@ -982,7 +994,9 @@ export function MaternalProfilePage() {
   const appointmentVisit = selectedVitalVisit?.visit
   const appointmentPregnancy = selectedVitalVisit?.pregnancy ?? maternalRecord?.pregnancies?.find((pregnancy) => pregnancy.pregnancy_id === appointmentVisit?.pregnancy_id)
   const appointmentSupplements = maternalRecord?.supplements ?? []
-  const latestVisit = getLatestPrenatalVisit(currentPregnancy)
+  const latestVisit = getLatestMotherVisit(maternalRecord)
+  const latestVisitPregnancy =
+    maternalRecord?.pregnancies?.find((pregnancy) => pregnancy.pregnancy_id === latestVisit?.pregnancy_id) ?? currentPregnancy
   const localCdss = useMemo(() => {
     if (!latestVisit) return null
     return evaluateLocalVisitRisk({
@@ -998,14 +1012,19 @@ export function MaternalProfilePage() {
         danger_signs_observed: latestVisit.danger_signs_observed,
       },
       mother: maternalRecord ? { age: maternalRecord.age } : null,
-      pregnancy: currentPregnancy,
+      pregnancy: latestVisitPregnancy,
       overrideRiskLevel: latestVisit.risk_level_assessed,
     })
-  }, [latestVisit, maternalRecord, currentPregnancy])
+  }, [latestVisit, maternalRecord, latestVisitPregnancy])
 
+  const fallbackRecordRisk = currentPregnancy?.risk_level || maternalRecord?.risk_level || null
   const effectiveRiskLevel = latestVisit?.risk_level_assessed
     ? normalizeMaternalRisk(latestVisit.risk_level_assessed)
-    : (localCdss?.risk_level_label ?? "Low Risk")
+    : localCdss?.risk_level_label
+      ? localCdss.risk_level_label
+      : fallbackRecordRisk
+        ? normalizeMaternalRisk(fallbackRecordRisk)
+        : "Not assessed"
   const effectiveTews = latestVisit?.tews_score ?? localCdss?.tews_score ?? 0
 
   const dangerSigns = [
@@ -1417,7 +1436,7 @@ export function MaternalProfilePage() {
                 <CardTitle className={`truncate text-base font-semibold ${riskStyle.value}`}>{profile.fullName}</CardTitle>
                 <p className={`mt-0.5 text-xs ${riskStyle.label}`}>Maternal record · {profile.serialNo}</p>
               </div>
-              <StatusBadge status={latestVisit ? riskAssessment.level : "Not assessed"} />
+              <StatusBadge status={effectiveRiskLevel} />
             </CardHeader>
             <CardContent className="grid gap-5 px-4 pt-1 sm:grid-cols-2 lg:grid-cols-3">
               <section className="space-y-3">

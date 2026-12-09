@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
-import type { MaternalCompositeRecord, MaternalPregnancy, MaternalStaff } from "../api"
+import { getLatestMaternalPregnancy, type MaternalCompositeRecord, type MaternalPregnancy, type MaternalStaff } from "../api"
 import { validateClinicalVitalsData, evaluateLocalVisitRisk } from "@/lib/cdss/cdssEngine"
 
 function RequiredLabel({ htmlFor, children, required = false }: { htmlFor: string; children: ReactNode; required?: boolean }) {
@@ -309,7 +309,8 @@ export function PrenatalVitalsDialog({ open, onOpenChange, pregnancies, onSave }
   const stepIcons = [CalendarDays, HeartPulse, ShieldAlert]
   const progress = Math.round(((step + 1) / stepLabels.length) * 100)
   const progressTextClass = step === 0 ? "text-rose-600 dark:text-rose-400" : step === 1 ? "text-orange-600 dark:text-orange-400" : "text-emerald-700 dark:text-emerald-300"
-  const defaultPregnancy = pregnancies.find((pregnancy) => pregnancy.pregnancy_status?.toLowerCase() === "active") ?? pregnancies[0]
+  const activePregnancies = pregnancies.filter((pregnancy) => pregnancy.pregnancy_status?.toLowerCase() === "active")
+  const defaultPregnancy = getLatestMaternalPregnancy(activePregnancies.length > 0 ? activePregnancies : pregnancies)
   const selectedPregnancyId = values.pregnancyId || defaultPregnancy?.pregnancy_id || ""
   const selectedPregnancy = pregnancies.find((pregnancy) => pregnancy.pregnancy_id === selectedPregnancyId)
   const lmpDate = selectedPregnancy?.lmp_date ? new Date(selectedPregnancy.lmp_date) : null
@@ -537,7 +538,8 @@ export function LaboratoryRecordDialog({ open, onOpenChange, pregnancies, onSave
     onOpenChange(nextOpen)
   }
 
-  const defaultPregnancy = pregnancies.find((pregnancy) => pregnancy.pregnancy_status?.toLowerCase() === "active") ?? pregnancies[0]
+  const activePregnancies = pregnancies.filter((pregnancy) => pregnancy.pregnancy_status?.toLowerCase() === "active")
+  const defaultPregnancy = getLatestMaternalPregnancy(activePregnancies.length > 0 ? activePregnancies : pregnancies)
   const selectedPregnancyId = pregnancyId || defaultPregnancy?.pregnancy_id || ""
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
