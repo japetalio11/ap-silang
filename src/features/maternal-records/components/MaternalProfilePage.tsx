@@ -1803,16 +1803,7 @@ export function MaternalProfilePage() {
         } : undefined}
         readOnly={isSuperAdminView}
         preventDismiss={isPrescriptionOpen}
-      >
-        {maternalRecord && <CreatePrescriptionDialog
-          open={isPrescriptionOpen}
-          onOpenChange={setIsPrescriptionOpen}
-          patientName={patientName}
-          motherId={maternalRecord.mother_id}
-          pregnancies={maternalRecord.pregnancies ?? []}
-          onSuccess={refreshProfile}
-        />}
-      </AppointmentDetailsDialog>
+      />
       <EhrRecordPreview key={previewEhrRecord?.screening_id ?? "closed"} record={previewEhrRecord} onClose={() => setPreviewEhrRecord(null)} />
       {!isSuperAdminView && (
         <>
@@ -1827,6 +1818,14 @@ export function MaternalProfilePage() {
             delivery={selectedDelivery?.delivery ?? null}
             pregnancies={maternalRecord.pregnancies ?? []}
             onSave={handleSaveEditDelivery}
+          />
+          <CreatePrescriptionDialog
+            open={isPrescriptionOpen}
+            onOpenChange={setIsPrescriptionOpen}
+            patientName={patientName}
+            motherId={maternalRecord.mother_id}
+            pregnancies={maternalRecord.pregnancies ?? []}
+            onSuccess={refreshProfile}
           />
           <EditPrescriptionDialog
             open={isEditPrescriptionOpen}
