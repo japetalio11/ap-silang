@@ -1,12 +1,12 @@
 import { RefreshButton } from "@/components/ui/refresh-button"
 import { useEffect, useMemo, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
-import { Building2, Download, Edit2, ExternalLink, Hospital, PlusCircle, RotateCcw, Search, Wifi, ShieldCheck, Bell, Database, X, PowerOff } from "lucide-react"
+import { AlertTriangle, Building2, Download, Edit2, ExternalLink, Hospital, PlusCircle, RotateCcw, Search, Trash2, Wifi, ShieldCheck, Bell, Database, X, PowerOff } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
@@ -28,6 +28,7 @@ import {
   fetchAllFacilities,
   createFacilityRecord,
   updateFacilityRecord,
+  deleteFacilityRecord,
   toggleFacilityStatus,
   fetchMunicipalOverview,
   type FacilityItem,
@@ -74,6 +75,8 @@ function FacilityManagementPage({ kind }: { kind: FacilityKind }) {
   const [statusTarget, setStatusTarget] = useState<FacilityItem | null>(null)
   const [statusAction, setStatusAction] = useState<"deactivate" | "reactivate" | null>(null)
   const [statusSubmitting, setStatusSubmitting] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<FacilityItem | null>(null)
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false)
 
   const [form, setForm] = useState({
     facility_name: "",
@@ -360,6 +363,30 @@ function FacilityManagementPage({ kind }: { kind: FacilityKind }) {
     }
   }
 
+  const handleDeleteFacility = async () => {
+    if (!deleteTarget || !session?.token) return
+    const isOffline = typeof navigator !== "undefined" && !navigator.onLine
+    if (isOffline && !deleteTarget.facility_id.startsWith("temp-fac-")) {
+      toast.error("Connection required", {
+        description: "Deleting a registered facility requires an active internet connection.",
+      })
+      return
+    }
+    setDeleteSubmitting(true)
+    try {
+      await deleteFacilityRecord(session.token, deleteTarget.facility_id)
+      setFacilities((prev) => prev.filter((f) => f.facility_id !== deleteTarget.facility_id))
+      setSelected((prev) => prev.filter((id) => id !== deleteTarget.facility_id))
+      toast.success(`${deleteTarget.facility_name} deleted`)
+      setDeleteTarget(null)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to delete facility"
+      toast.error("Cannot delete facility", { description: message })
+    } finally {
+      setDeleteSubmitting(false)
+    }
+  }
+
   return (
     <section className="w-full space-y-4 px-4 pb-8 pt-4 text-foreground">
       <CachedDataBanner />
@@ -562,6 +589,14 @@ function FacilityManagementPage({ kind }: { kind: FacilityKind }) {
                         Deactivate facility
                       </DropdownMenuItem>
                     )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => setDeleteTarget(facility)}
+                    >
+                      <Trash2 className="mr-2 size-4" />
+                      Delete facility
+                    </DropdownMenuItem>
                   </TableRowActions>
                 </TableCell>
               </TableRow>
@@ -666,6 +701,14 @@ function FacilityManagementPage({ kind }: { kind: FacilityKind }) {
                     Deactivate facility
                   </DropdownMenuItem>
                 )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => setDeleteTarget(facility)}
+                >
+                  <Trash2 className="mr-2 size-4" />
+                  Delete facility
+                </DropdownMenuItem>
               </TableRowActions>
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -785,6 +828,52 @@ function FacilityManagementPage({ kind }: { kind: FacilityKind }) {
                 : statusAction === "deactivate"
                 ? "Confirm Deactivation"
                 : "Confirm Reactivation"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open && !deleteSubmitting) setDeleteTarget(null) }}>
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md gap-4 overflow-y-auto rounded-xl border-sidebar-border bg-background p-5 text-foreground sm:max-w-md">
+          <DialogHeader className="gap-1 pr-14 text-left">
+            <div className="flex items-center gap-2">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+                <AlertTriangle className="size-4.5" />
+              </div>
+              <DialogTitle className="text-base font-semibold">
+                Delete {deleteTarget?.facility_name}?
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs leading-relaxed">
+              This will permanently remove this {singular.toLowerCase()} from the municipal directory.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs text-muted-foreground dark:border-destructive/30 dark:bg-destructive/10">
+            <p className="font-semibold text-destructive">Permanent Action</p>
+            <p className="mt-1 leading-relaxed">
+              {deleteTarget?.is_active === false
+                ? "This facility is deactivated. Deleting it will unassign any remaining linked staff/patient facility associations and permanently remove the facility while keeping maternal clinical history."
+                : `Active facilities with assigned staff (${deleteTarget ? (facilityStaffCounts[deleteTarget.facility_id] ?? 0) : 0} staff) or enrolled mothers must be deactivated or reassigned before deletion.`}
+            </p>
+          </div>
+
+          {typeof navigator !== "undefined" && !navigator.onLine && !deleteTarget?.facility_id.startsWith("temp-fac-") && (
+            <div className="rounded-md border border-amber-300/40 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-400">
+              Deleting a registered facility requires an active internet connection.
+            </div>
+          )}
+
+          <DialogFooter className="flex-row items-center justify-between gap-3 pt-3 sm:justify-between [&_button]:h-8 [&_button]:px-3 [&_button]:text-xs">
+            <Button variant="outline" disabled={deleteSubmitting} onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteSubmitting || (typeof navigator !== "undefined" && !navigator.onLine && !deleteTarget?.facility_id.startsWith("temp-fac-"))}
+              onClick={handleDeleteFacility}
+            >
+              {deleteSubmitting ? "Deleting..." : "Confirm Delete"}
             </Button>
           </DialogFooter>
         </DialogContent>

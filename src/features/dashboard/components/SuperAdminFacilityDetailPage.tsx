@@ -23,6 +23,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserPlus,
   UserX,
@@ -66,6 +67,7 @@ import { silangSyncEngine } from "@/lib/sync/silangSyncEngine"
 import { createStaff } from "@/features/team/api"
 import {
   adminResetStaffPassword,
+  deleteFacilityRecord,
   fetchAllFacilities,
   fetchFacilityHubDetails,
   reassignMotherFacility,
@@ -147,6 +149,8 @@ export function SuperAdminFacilityDetailPage() {
   const [statusDialogOpen, setStatusDialogOpen] = useState(false)
   const [statusAction, setStatusAction] = useState<"deactivate" | "reactivate">("deactivate")
   const [submittingStatus, setSubmittingStatus] = useState(false)
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [submittingDelete, setSubmittingDelete] = useState(false)
 
   const [addStaffOpen, setAddStaffOpen] = useState(false)
   const [addStaffSubmitting, setAddStaffSubmitting] = useState(false)
@@ -380,6 +384,29 @@ export function SuperAdminFacilityDetailPage() {
       toast.error("Operation failed", { description: message })
     } finally {
       setSubmittingStatus(false)
+    }
+  }
+
+  const handleDeleteFacility = async () => {
+    if (!session?.token || !facilityId || !data) return
+    const isOffline = typeof navigator !== "undefined" && !navigator.onLine
+    if (isOffline && !facilityId.startsWith("temp-fac-")) {
+      toast.error("Connection required", {
+        description: "Deleting a registered facility requires an active internet connection.",
+      })
+      return
+    }
+    setSubmittingDelete(true)
+    try {
+      await deleteFacilityRecord(session.token, facilityId)
+      toast.success(`${data.facility_name} deleted`)
+      setDeleteDialogOpen(false)
+      navigate(backTarget, { replace: true })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to delete facility"
+      toast.error("Cannot delete facility", { description: message })
+    } finally {
+      setSubmittingDelete(false)
     }
   }
 
@@ -857,6 +884,11 @@ export function SuperAdminFacilityDetailPage() {
               <DropdownMenuItem variant={data.is_active === false ? "default" : "destructive"} onSelect={() => { setStatusAction(data.is_active === false ? "reactivate" : "deactivate"); setStatusDialogOpen(true) }}>
                 {data.is_active === false ? <ShieldCheck className="size-3.5" /> : <PowerOff className="size-3.5" />}
                 {data.is_active === false ? "Reactivate Facility" : "Deactivate Facility"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => setDeleteDialogOpen(true)}>
+                <Trash2 className="size-3.5" />
+                Delete Facility
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -2327,6 +2359,53 @@ export function SuperAdminFacilityDetailPage() {
                 : statusAction === "deactivate"
                 ? "Confirm Deactivation"
                 : "Confirm Reactivation"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={deleteDialogOpen} onOpenChange={(open) => { if (!open && !submittingDelete) setDeleteDialogOpen(false) }}>
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md gap-4 overflow-y-auto rounded-xl border-sidebar-border bg-background p-5 text-foreground sm:max-w-md">
+          <DialogHeader className="gap-1 pr-14 text-left">
+            <div className="flex items-center gap-2">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+                <AlertTriangle className="size-5" />
+              </div>
+              <DialogTitle className="text-base font-semibold">
+                Delete {data.facility_name}?
+              </DialogTitle>
+            </div>
+            <DialogDescription className="text-xs leading-relaxed">
+              This will permanently remove this facility from the municipal health registry.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-xs text-muted-foreground dark:border-destructive/30 dark:bg-destructive/10">
+            <p className="font-semibold text-destructive">Permanent Action</p>
+            <p className="mt-1 leading-relaxed">
+              {data.is_active === false
+                ? "This facility is deactivated. Deleting it will unassign any remaining linked staff/patient facility associations and permanently remove the facility while preserving maternal clinical history."
+                : `Active facilities with assigned staff (${data.users?.length ?? 0}) or enrolled mothers (${data.motherEnrollments?.length ?? 0}) must be deactivated or reassigned before deletion.`}
+            </p>
+          </div>
+
+          {typeof navigator !== "undefined" && !navigator.onLine && !facilityId?.startsWith("temp-fac-") && (
+            <div className="rounded-md border border-amber-300/40 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-400">
+              Deleting a registered facility requires an active internet connection.
+            </div>
+          )}
+
+          <DialogFooter className="flex-row items-center justify-between gap-3 pt-3 sm:justify-between [&_button]:h-8 [&_button]:px-3 [&_button]:text-xs">
+            <Button variant="outline" className="h-8 px-3 text-xs" disabled={submittingDelete} onClick={() => setDeleteDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              className="h-8 px-3 text-xs"
+              variant="destructive"
+              disabled={submittingDelete || (typeof navigator !== "undefined" && !navigator.onLine && !facilityId?.startsWith("temp-fac-"))}
+              onClick={handleDeleteFacility}
+            >
+              {submittingDelete ? "Deleting..." : "Confirm Delete"}
             </Button>
           </DialogFooter>
         </DialogContent>
