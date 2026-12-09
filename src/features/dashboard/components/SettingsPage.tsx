@@ -911,7 +911,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
                       size="icon"
                       className="size-7 text-muted-foreground hover:text-destructive"
                       onClick={() => {
-                        removeClosedDate(item.id, facilityId)
+                        removeClosedDate(item.id, facilityId, token)
                         toast.success(`Removed closed date ${item.date}`)
                       }}
                       aria-label={`Remove closed date ${item.date}`}

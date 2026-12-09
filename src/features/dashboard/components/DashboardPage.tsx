@@ -93,15 +93,17 @@ export function DashboardPage() {
   const isAdminOrAbove = userRole === "admin" || userRole === "systemadmin" || userRole === "superadmin"
   const currentUserId = session?.user?.user_id
 
-  const loadDashboardData = useCallback(async (refresh = false) => {
+  const loadDashboardData = useCallback(async (refresh = false, silent = false) => {
     if (!session?.token) {
       setAppointments([])
       setMothers([])
       setIsLoading(false)
       return
     }
-    if (refresh) setIsRefreshing(true)
-    else setIsLoading(true)
+    if (!silent) {
+      if (refresh) setIsRefreshing(true)
+      else setIsLoading(true)
+    }
     try {
       const [appointmentResponse, motherResponse] = await Promise.all([
         getAppointments(session.token, { scope: isAdminOrAbove ? "facility" : "user" }),
@@ -111,14 +113,30 @@ export function DashboardPage() {
       setMothers(Array.isArray(motherResponse.result) ? motherResponse.result : [])
       if (refresh) toast.success("Dashboard refreshed")
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to load dashboard data")
+      if (!silent) {
+        toast.error(error instanceof Error ? error.message : "Unable to load dashboard data")
+      }
     } finally {
-      setIsLoading(false)
-      setIsRefreshing(false)
+      if (!silent) {
+        setIsLoading(false)
+        setIsRefreshing(false)
+      }
     }
   }, [session?.token, isAdminOrAbove])
 
   useEffect(() => { void loadDashboardData() }, [loadDashboardData])
+
+  useEffect(() => {
+    const refreshSilently = () => { void loadDashboardData(false, true) }
+    window.addEventListener("silang:appointments-updated", refreshSilently)
+    window.addEventListener("silang:maternal-records-updated", refreshSilently)
+    window.addEventListener("silang:outbox-updated", refreshSilently)
+    return () => {
+      window.removeEventListener("silang:appointments-updated", refreshSilently)
+      window.removeEventListener("silang:maternal-records-updated", refreshSilently)
+      window.removeEventListener("silang:outbox-updated", refreshSilently)
+    }
+  }, [loadDashboardData])
 
   const motherByUserId = useMemo(() => {
     const records = new Map<string, MaternalRecord>()
@@ -129,12 +147,22 @@ export function DashboardPage() {
     return records
   }, [mothers])
 
+  const motherById = useMemo(() => {
+    const records = new Map<string, MaternalRecord>()
+    mothers.forEach((mother) => {
+      if (mother.mother_id) records.set(mother.mother_id, mother)
+    })
+    return records
+  }, [mothers])
+
   const appointmentRows = useMemo<AppointmentRow[]>(() => {
     return appointments
       .filter((appointment) => {
         if (isAdminOrAbove) return true
         if (appointment.user_id === currentUserId) return true
-        const mother = appointment.user_id ? motherByUserId.get(appointment.user_id) : undefined
+        const mother =
+          (appointment.mother_id ? motherById.get(appointment.mother_id) : undefined) ??
+          (appointment.user_id ? motherByUserId.get(appointment.user_id) : undefined)
         if (!mother) return false
         return (
           mother.assigned_worker_id === currentUserId ||
@@ -142,7 +170,9 @@ export function DashboardPage() {
         )
       })
       .map((appointment) => {
-        const mother = appointment.user_id ? motherByUserId.get(appointment.user_id) : undefined
+        const mother =
+          (appointment.mother_id ? motherById.get(appointment.mother_id) : undefined) ??
+          (appointment.user_id ? motherByUserId.get(appointment.user_id) : undefined)
         const name = getPatientName(appointment, mother)
         const start = getAppointmentDate(appointment)
         const status = appointment.status || "Scheduled"
@@ -150,7 +180,7 @@ export function DashboardPage() {
         const searchText = [name, serial, appointment.appointment_type, appointment.reason, status, appointment.facility?.facility_name].join(" ").toLowerCase()
         return { appointment, mother, name, serial, start, status, searchText }
       })
-  }, [appointments, motherByUserId, isAdminOrAbove, currentUserId])
+  }, [appointments, motherById, motherByUserId, isAdminOrAbove, currentUserId])
 
   const today = startOfDay(new Date())
   const counts = useMemo(() => ({

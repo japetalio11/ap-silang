@@ -100,9 +100,9 @@ export function CalendarPage() {
   const [viewDate, setViewDate] = useState(new Date())
   const [selectedDate, setSelectedDate] = useState(new Date())
 
-  const loadCalendarData = useCallback(async (showToast = false) => {
+  const loadCalendarData = useCallback(async (showToast = false, silent = false) => {
     if (!session?.token) return
-    setIsLoading(true)
+    if (!silent) setIsLoading(true)
     try {
       const [appointmentResponse, motherResponse] = await Promise.all([
         getAppointments(session.token),
@@ -111,19 +111,36 @@ export function CalendarPage() {
       const motherOptions = (motherResponse.result ?? []).map(maternalRecordToAppointmentOption)
       setMothers(motherOptions)
       setEvents((appointmentResponse.data ?? []).map((appointment) => {
-        const mother = motherOptions.find((candidate) => candidate.userId && candidate.userId === appointment.user_id)
+        const mother = motherOptions.find(
+          (candidate) =>
+            (appointment.mother_id && candidate.id === appointment.mother_id) ||
+            (candidate.userId && candidate.userId === appointment.user_id)
+        )
         return { ...appointmentToEvent(appointment), motherId: mother?.id }
       }))
       if (showToast) toast.success("Appointments refreshed")
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to load appointments")
+      if (!silent) {
+        toast.error(error instanceof Error ? error.message : "Unable to load appointments")
+      }
     } finally {
-      setIsLoading(false)
+      if (!silent) setIsLoading(false)
     }
   }, [session])
 
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   React.useEffect(() => { void loadCalendarData() }, [loadCalendarData])
+
+  React.useEffect(() => {
+    const refreshSilently = () => { void loadCalendarData(false, true) }
+    window.addEventListener("silang:appointments-updated", refreshSilently)
+    window.addEventListener("silang:maternal-records-updated", refreshSilently)
+    window.addEventListener("silang:outbox-updated", refreshSilently)
+    return () => {
+      window.removeEventListener("silang:appointments-updated", refreshSilently)
+      window.removeEventListener("silang:maternal-records-updated", refreshSilently)
+      window.removeEventListener("silang:outbox-updated", refreshSilently)
+    }
+  }, [loadCalendarData])
 
   const filterOptions = useMemo(() => ({
     "Appointment Type": [...new Set(events.map((event) => event.appointmentType).filter((value): value is string => Boolean(value)))],

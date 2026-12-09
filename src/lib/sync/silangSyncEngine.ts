@@ -173,7 +173,7 @@ export class SilangSyncEngine {
     if (currentIndex <= 0) return false
 
     const checkIds: string[] = []
-    for (const key of ["mother_id", "motherId", "pregnancy_id", "pregnancyId", "user_id", "facility_id", "facilityId", "target_facility_id", "targetFacilityId"]) {
+    for (const key of ["mother_id", "motherId", "pregnancy_id", "pregnancyId", "user_id", "receiver_id", "facility_id", "facilityId", "target_facility_id", "targetFacilityId"]) {
       const val = payload[key]
       if (typeof val === "string" && val.startsWith("temp-")) {
         if (!this.tempIdMap.has(val) && !this.tempUserIdMap.has(val)) {
@@ -187,6 +187,14 @@ export class SilangSyncEngine {
       const prev = queue[i]
       if (prev.status === "pending" || prev.status === "processing" || prev.status === "error") {
         if (prev.temp_id && checkIds.includes(prev.temp_id)) {
+          return true
+        }
+        if (
+          prev.entity_type === "mother" &&
+          prev.action === "CREATE" &&
+          prev.temp_id?.startsWith("temp-m-") &&
+          checkIds.some((id) => id === `temp-u-${prev.temp_id!.slice("temp-m-".length)}`)
+        ) {
           return true
         }
       }
@@ -359,6 +367,33 @@ export class SilangSyncEngine {
       }
     }
 
+    if (typeof clone.receiver_id === "string" && clone.receiver_id.startsWith("temp-")) {
+      const val = clone.receiver_id
+      if (this.tempUserIdMap.has(val)) {
+        clone.receiver_id = this.tempUserIdMap.get(val)!
+      } else {
+        const mapping = await db.idMappings.get(val).catch(() => null)
+        if (mapping?.canonical_user_id) {
+          this.tempUserIdMap.set(val, mapping.canonical_user_id)
+          clone.receiver_id = mapping.canonical_user_id
+        } else {
+          const motherLookupId = val.startsWith("temp-u-") ? `temp-m-${val.slice("temp-u-".length)}` : val
+          const motherMapping = await db.idMappings.get(motherLookupId).catch(() => null)
+          if (motherMapping?.canonical_user_id) {
+            this.tempUserIdMap.set(val, motherMapping.canonical_user_id)
+            clone.receiver_id = motherMapping.canonical_user_id
+          } else {
+            const localM = await db.mothers.get(motherLookupId).catch(() => null)
+            const resolvedUserId = localM?.user_id || localM?.user?.user_id
+            if (resolvedUserId && !resolvedUserId.startsWith("temp-")) {
+              this.tempUserIdMap.set(val, resolvedUserId)
+              clone.receiver_id = resolvedUserId
+            }
+          }
+        }
+      }
+    }
+
     if (!clone.user_id && clone.mother_id) {
       const motherIdStr = String(clone.mother_id)
       if (this.tempUserIdMap.has(motherIdStr)) {
@@ -500,6 +535,7 @@ export class SilangSyncEngine {
     try {
       const orderWeights: Record<string, number> = {
         facility: 0,
+        closed_date: 0,
         mother: 1,
         pregnancy: 2,
         prenatal_visit: 3,
@@ -626,6 +662,12 @@ export class SilangSyncEngine {
             if (serverMotherId && item.temp_id) {
               await this.recordMapping(item.temp_id, serverMotherId, "mother", serverUserId)
               const localMother = await db.mothers.get(item.temp_id)
+              const prevTempUserId = (localMother?.user_id?.startsWith("temp-") ? localMother.user_id : null)
+                || (localMother?.user?.user_id?.startsWith("temp-") ? localMother.user.user_id : null)
+                || (item.temp_id.startsWith("temp-m-") ? `temp-u-${item.temp_id.slice("temp-m-".length)}` : null)
+              if (serverUserId && prevTempUserId) {
+                await this.recordMapping(prevTempUserId, serverUserId, "user", serverUserId)
+              }
               if (localMother) {
                 await db.mothers.delete(item.temp_id)
                 await db.mothers.put({
@@ -633,9 +675,26 @@ export class SilangSyncEngine {
                   id: serverMotherId,
                   mother_id: serverMotherId,
                   user_id: serverUserId ?? localMother.user_id,
+                  user: localMother.user
+                    ? { ...localMother.user, ...(serverUserId ? { user_id: serverUserId } : {}) }
+                    : localMother.user,
                   sync_status: "synced",
                   updated_at: Date.now(),
                 })
+              }
+
+              if (serverUserId) {
+                const candidateTempUserIds = [item.temp_id, prevTempUserId].filter((v): v is string => Boolean(v))
+                for (const oldUserId of candidateTempUserIds) {
+                  const recvMsgs = await db.messages.where("receiver_id").equals(oldUserId).toArray().catch(() => [])
+                  for (const msg of recvMsgs) {
+                    await db.messages.update(msg.id, { receiver_id: serverUserId }).catch(() => {})
+                  }
+                  const sendMsgs = await db.messages.where("sender_id").equals(oldUserId).toArray().catch(() => [])
+                  for (const msg of sendMsgs) {
+                    await db.messages.update(msg.id, { sender_id: serverUserId }).catch(() => {})
+                  }
+                }
               }
 
               const pregs = await db.pregnancies.where("mother_id").equals(item.temp_id).toArray()
@@ -661,6 +720,9 @@ export class SilangSyncEngine {
               const delivs = await db.deliveryOutcomes.where("mother_id").equals(item.temp_id).toArray()
               for (const d of delivs) {
                 await db.deliveryOutcomes.update(d.id, { mother_id: serverMotherId })
+              }
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new Event("silang:maternal-records-updated"))
               }
             }
           } else if (item.entity_type === "pregnancy" && item.action === "CREATE") {
@@ -843,12 +905,48 @@ export class SilangSyncEngine {
                 await db.appointments.delete(item.temp_id)
                 await db.appointments.put({
                   ...localAppt,
+                  ...(resAppt || {}),
                   id: serverApptId,
                   appointment_id: serverApptId,
+                  mother_id: localAppt.mother_id,
+                  facility_id: (resAppt?.facility_id as string) ?? localAppt.facility_id,
                   sync_status: "synced",
                   updated_at: Date.now(),
                 })
               }
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new Event("silang:appointments-updated"))
+              }
+            }
+          } else if (item.entity_type === "closed_date") {
+            const facilityId = String((resolvedPayload.facility_id as string) || "").trim()
+            if (item.action === "CREATE" && facilityId && typeof window !== "undefined") {
+              const resClosed = (resAny?.data ?? resAny) as Record<string, any> | undefined
+              const serverId = (resClosed?.id || resClosed?.schedule_id) as string | undefined
+              const dateVal = String(resClosed?.date || resolvedPayload.date || "")
+              if (serverId && item.temp_id) {
+                await this.recordMapping(item.temp_id, serverId, "closed_date")
+              }
+              if (serverId && dateVal) {
+                const storageKey = `silang.closed_dates.${facilityId}`
+                try {
+                  const raw = window.localStorage.getItem(storageKey)
+                  if (raw) {
+                    const parsed = JSON.parse(raw)
+                    if (Array.isArray(parsed)) {
+                      const updated = parsed.map((entry: any) =>
+                        entry.id === item.temp_id || entry.date === dateVal
+                          ? { ...entry, id: serverId }
+                          : entry
+                      )
+                      window.localStorage.setItem(storageKey, JSON.stringify(updated))
+                    }
+                  }
+                } catch {}
+              }
+            }
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new Event("silang:closed-dates-updated"))
             }
           } else if (item.entity_type === "appointment" && item.action === "UPDATE") {
             const rawId = String(item.temp_id || resolvedEndpoint.split("/").pop() || "")
