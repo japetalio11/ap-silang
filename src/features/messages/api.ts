@@ -1,5 +1,5 @@
 import { apiRequest } from "@/lib/api"
-import { db, type LocalMessage } from "@/lib/db/silangDatabase"
+import { db, type LocalMessage, type LocalMother } from "@/lib/db/silangDatabase"
 import { silangSyncEngine } from "@/lib/sync/silangSyncEngine"
 import { getActiveFacilityId } from "@/features/auth/auth-session"
 
@@ -36,6 +36,9 @@ async function getFacilityUserIds(): Promise<Set<string> | null> {
     if (m.mother_id) ids.add(m.mother_id)
     if (m.user_id) ids.add(m.user_id)
     if (m.user?.user_id) ids.add(m.user.user_id)
+    if (m.mother_id?.startsWith("temp-m-")) {
+      ids.add(`temp-u-${m.mother_id.slice("temp-m-".length)}`)
+    }
   }
   for (const s of staff) {
     if (s.user_id) ids.add(s.user_id)
@@ -156,30 +159,42 @@ export async function getMessages(token: string): Promise<MessageListResponse> {
   }
 }
 
+function mapLocalMothersToMessageMothers(list: LocalMother[]): MessageMother[] {
+  return list.map((m) => {
+    const resolvedUserId =
+      m.user?.user_id ||
+      m.user_id ||
+      (m.mother_id?.startsWith("temp-m-") ? `temp-u-${m.mother_id.slice("temp-m-".length)}` : m.mother_id)
+    return {
+      mother_id: m.mother_id,
+      user: {
+        ...(m.user || {}),
+        user_id: resolvedUserId,
+        first_name: m.user?.first_name ?? m.first_name,
+        last_name: m.user?.last_name ?? m.last_name,
+        profile_url: m.user?.profile_url ?? m.profile_url,
+        facility_id: m.user?.facility_id ?? m.facility_id ?? undefined,
+      },
+    }
+  })
+}
+
 export async function getMessageMothers(token: string): Promise<{ result?: MessageMother[] }> {
   const facilityId = getActiveFacilityId()
-  const matchesFacility = (m: { facility_id?: string | null; assigned_facility_id?: string | null; facility?: { facility_id?: string | null } | null }) =>
-    !facilityId || m.facility_id === facilityId || m.assigned_facility_id === facilityId || m.facility?.facility_id === facilityId
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     const rawMothers = await db.mothers.toArray().catch(() => [])
-    const localMothers = rawMothers.filter((m) => matchesFacility(m as any))
-    const mapped: MessageMother[] = localMothers.map((m) => ({
-      mother_id: m.mother_id,
-      user: m.user || {
-        user_id: m.user_id,
-        first_name: m.first_name,
-        last_name: m.last_name,
-        profile_url: m.profile_url,
-      },
-    }))
-    return { result: mapped }
+    const localMothers = rawMothers.filter((m) => matchesMotherFacility(m as any, facilityId))
+    return { result: mapLocalMothersToMessageMothers(localMothers) }
   }
 
   try {
     const res = await apiRequest<{ result?: MessageMother[] }>("/mother/active", { token })
+    const pendingMothers = (await db.mothers.where("sync_status").anyOf("pending_create", "pending_update").toArray().catch(() => []))
+      .filter((m) => matchesMotherFacility(m as any, facilityId))
+    const pendingIds = new Set(pendingMothers.map((m) => m.mother_id))
     if (Array.isArray(res.result)) {
       for (const m of res.result) {
-        if (!m.mother_id || !m.user?.user_id) continue
+        if (!m.mother_id || !m.user?.user_id || pendingIds.has(m.mother_id)) continue
         await db.mothers.put({
           id: m.mother_id,
           mother_id: m.mother_id,
@@ -194,21 +209,14 @@ export async function getMessageMothers(token: string): Promise<{ result?: Messa
         } as any).catch(() => {})
       }
     }
-    return res
+    const onlineIds = new Set((res.result ?? []).map((m) => m.mother_id))
+    const uniquePending = mapLocalMothersToMessageMothers(pendingMothers.filter((m) => !onlineIds.has(m.mother_id)))
+    return { ...res, result: [...uniquePending, ...(res.result ?? [])] }
   } catch (error) {
     const rawMothers = await db.mothers.toArray().catch(() => [])
-    const localMothers = rawMothers.filter((m) => matchesFacility(m as any))
+    const localMothers = rawMothers.filter((m) => matchesMotherFacility(m as any, facilityId))
     if (localMothers.length > 0) {
-      const mapped: MessageMother[] = localMothers.map((m) => ({
-        mother_id: m.mother_id,
-        user: m.user || {
-          user_id: m.user_id,
-          first_name: m.first_name,
-          last_name: m.last_name,
-          profile_url: m.profile_url,
-        },
-      }))
-      return { result: mapped }
+      return { result: mapLocalMothersToMessageMothers(localMothers) }
     }
     throw error
   }

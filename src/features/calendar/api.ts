@@ -5,14 +5,23 @@ import { getActiveFacilityId } from "@/features/auth/auth-session"
 
 function filterFacilityAppointments(list: LocalAppointment[]): LocalAppointment[] {
   const facilityId = getActiveFacilityId()
-  if (!facilityId) return list
-  return list.filter((a) => a.facility_id === facilityId || a.facility?.facility_id === facilityId)
+  return list.filter((a) => {
+    if (a.sync_status === "pending_delete") return false
+    if (!facilityId) return true
+    if (a.facility_id === facilityId || a.facility?.facility_id === facilityId) return true
+    return (
+      !a.facility_id &&
+      !a.facility?.facility_id &&
+      (a.sync_status === "pending_create" || a.sync_status === "pending_update")
+    )
+  })
 }
 import type { MaternalRecord } from "@/features/maternal-records/api"
 import type { AppEvent } from "./components/types"
 
 export type AppointmentRecord = {
   appointment_id: string
+  mother_id?: string | null
   user_id?: string | null
   facility_id?: string | null
   appointment_date?: string | null
@@ -22,8 +31,90 @@ export type AppointmentRecord = {
   status?: string | null
   version?: number
   user?: { user_id?: string; first_name?: string; middle_name?: string; last_name?: string; phone_number?: string }
-  facility?: { facility_name?: string; address?: string; city?: string }
+  facility?: { facility_id?: string; facility_name?: string; address?: string; city?: string }
   sync_status?: string
+}
+
+function mapLocalAppointments(list: LocalAppointment[]): AppointmentRecord[] {
+  return list.map((a) => ({
+    appointment_id: a.appointment_id,
+    mother_id: a.mother_id,
+    user_id: a.user_id,
+    facility_id: a.facility_id,
+    appointment_date: a.appointment_date,
+    appointment_time: a.appointment_time,
+    appointment_type: a.appointment_type,
+    reason: a.reason,
+    status: a.status,
+    version: a.version,
+    user: a.user,
+    facility: a.facility,
+    sync_status: a.sync_status,
+  }))
+}
+
+export async function persistAppointmentsBatch(appointments: AppointmentRecord[], facilityIdOverride?: string | null) {
+  if (!Array.isArray(appointments) || appointments.length === 0) return
+  const existingAll = await db.appointments.toArray().catch(() => [])
+  const protectedIds = new Set(
+    existingAll
+      .filter((a) => a.sync_status === "pending_create" || a.sync_status === "pending_update" || a.sync_status === "pending_delete")
+      .map((a) => a.appointment_id || a.id)
+  )
+  const fallbackFacilityId = facilityIdOverride ?? getActiveFacilityId()
+  const toPut: LocalAppointment[] = []
+  for (const a of appointments) {
+    if (!a.appointment_id || protectedIds.has(a.appointment_id)) continue
+    toPut.push({
+      ...a,
+      id: a.appointment_id,
+      facility_id: a.facility_id ?? a.facility?.facility_id ?? fallbackFacilityId ?? null,
+      sync_status: "synced",
+      updated_at: Date.now(),
+    })
+  }
+  if (toPut.length > 0) {
+    await db.appointments.bulkPut(toPut).catch(() => {})
+  }
+}
+
+async function saveOfflineAppointment(input: CreateAppointmentInput): Promise<{ message?: string; data: AppointmentRecord; offline?: boolean }> {
+  const tempId = `temp-appt-${crypto.randomUUID()}`
+  const mother = await db.mothers.get(input.mother_id).catch(() => null)
+  const facilityId = getActiveFacilityId() ?? mother?.facility_id ?? null
+  let cachedFacility: { facility_id?: string; facility_name?: string; address?: string } | undefined
+  if (typeof window !== "undefined") {
+    try {
+      const rawFacility = window.localStorage.getItem("silang.facility.profile")
+      if (rawFacility) cachedFacility = JSON.parse(rawFacility)
+    } catch {}
+  }
+  const localAppt: LocalAppointment = {
+    id: tempId,
+    appointment_id: tempId,
+    mother_id: input.mother_id,
+    user_id: mother?.user_id ?? mother?.user?.user_id ?? null,
+    facility_id: facilityId,
+    appointment_date: input.appointment_date,
+    appointment_time: input.appointment_time,
+    appointment_type: input.appointment_type,
+    status: "Scheduled",
+    user: mother?.user || { first_name: mother?.first_name, middle_name: mother?.middle_name, last_name: mother?.last_name },
+    facility: cachedFacility,
+    sync_status: "pending_create",
+    updated_at: Date.now(),
+  }
+  await db.appointments.put(localAppt)
+  await silangSyncEngine.enqueue({
+    client_mutation_id: crypto.randomUUID(),
+    entity_type: "appointment",
+    action: "CREATE",
+    endpoint: "/appointment/register",
+    method: "POST",
+    payload: input,
+    temp_id: tempId,
+  })
+  return { message: "Appointment saved offline", data: localAppt as any, offline: true }
 }
 
 export type CreateAppointmentInput = {
@@ -67,24 +158,10 @@ export function appointmentToEvent(appointment: AppointmentRecord): AppEvent {
 
 export async function getAppointments(token: string, options?: { scope?: string }): Promise<{ message?: string; data: AppointmentRecord[] }> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    const local = filterFacilityAppointments(await db.appointments.toArray().catch(() => []))
-    if (local.length > 0) {
-      return {
-        data: local.map((a) => ({
-          appointment_id: a.appointment_id,
-          user_id: a.user_id,
-          facility_id: a.facility_id,
-          appointment_date: a.appointment_date,
-          appointment_time: a.appointment_time,
-          appointment_type: a.appointment_type,
-          reason: a.reason,
-          status: a.status,
-          version: a.version,
-          user: a.user,
-          facility: a.facility,
-          sync_status: a.sync_status,
-        })),
-      }
+    const allLocal = await db.appointments.toArray().catch(() => [])
+    const local = filterFacilityAppointments(allLocal)
+    if (local.length > 0 || allLocal.length > 0) {
+      return { data: mapLocalAppointments(local) }
     }
   }
 
@@ -92,38 +169,19 @@ export async function getAppointments(token: string, options?: { scope?: string 
     const query = options?.scope ? `?scope=${encodeURIComponent(options.scope)}` : ""
     const res = await apiRequest<{ message?: string; data: AppointmentRecord[] }>(`/appointment/getAll${query}`, { token })
     if (Array.isArray(res.data)) {
-      for (const a of res.data) {
-        await db.appointments.put({
-          ...a,
-          id: a.appointment_id,
-          sync_status: "synced",
-          updated_at: Date.now(),
-        }).catch(() => {})
-      }
+      await persistAppointmentsBatch(res.data)
     }
-    const pending = filterFacilityAppointments(await db.appointments.where("sync_status").anyOf("pending_create", "pending_update").toArray().catch(() => []))
-    const onlineIds = new Set((res.data || []).map((a) => a.appointment_id))
-    const uniquePending = pending.filter((a) => !onlineIds.has(a.appointment_id))
-    return { data: [...uniquePending, ...(res.data || [])] as AppointmentRecord[] }
+    const allLocal = await db.appointments.toArray().catch(() => [])
+    const deletedIds = new Set(allLocal.filter((a) => a.sync_status === "pending_delete").map((a) => a.appointment_id))
+    const pending = filterFacilityAppointments(allLocal.filter((a) => a.sync_status === "pending_create" || a.sync_status === "pending_update"))
+    const pendingIds = new Set(pending.map((a) => a.appointment_id))
+    const onlineFiltered = (res.data || []).filter((a) => !deletedIds.has(a.appointment_id) && !pendingIds.has(a.appointment_id))
+    return { data: [...mapLocalAppointments(pending), ...onlineFiltered] }
   } catch (error) {
-    const local = filterFacilityAppointments(await db.appointments.toArray().catch(() => []))
-    if (local.length > 0) {
-      return {
-        data: local.map((a) => ({
-          appointment_id: a.appointment_id,
-          user_id: a.user_id,
-          facility_id: a.facility_id,
-          appointment_date: a.appointment_date,
-          appointment_time: a.appointment_time,
-          appointment_type: a.appointment_type,
-          reason: a.reason,
-          status: a.status,
-          version: a.version,
-          user: a.user,
-          facility: a.facility,
-          sync_status: a.sync_status,
-        })),
-      }
+    const allLocal = await db.appointments.toArray().catch(() => [])
+    const local = filterFacilityAppointments(allLocal)
+    if (local.length > 0 || allLocal.length > 0) {
+      return { data: mapLocalAppointments(local) }
     }
     throw error
   }
@@ -133,32 +191,7 @@ export async function createAppointment(token: string, input: CreateAppointmentI
   const isOffline = typeof navigator !== "undefined" && !navigator.onLine
 
   if (isOffline) {
-    const tempId = `temp-appt-${crypto.randomUUID()}`
-    const mother = await db.mothers.get(input.mother_id)
-    const localAppt: LocalAppointment = {
-      id: tempId,
-      appointment_id: tempId,
-      mother_id: input.mother_id,
-      user_id: mother?.user_id,
-      appointment_date: input.appointment_date,
-      appointment_time: input.appointment_time,
-      appointment_type: input.appointment_type,
-      status: "Scheduled",
-      user: mother?.user || { first_name: mother?.first_name, last_name: mother?.last_name },
-      sync_status: "pending_create",
-      updated_at: Date.now(),
-    }
-    await db.appointments.put(localAppt)
-    await silangSyncEngine.enqueue({
-      client_mutation_id: crypto.randomUUID(),
-      entity_type: "appointment",
-      action: "CREATE",
-      endpoint: "/appointment/register",
-      method: "POST",
-      payload: input,
-      temp_id: tempId,
-    })
-    return { message: "Appointment saved offline", data: localAppt as any, offline: true }
+    return saveOfflineAppointment(input)
   }
 
   try {
@@ -172,6 +205,7 @@ export async function createAppointment(token: string, input: CreateAppointmentI
         ...res.data,
         id: res.data.appointment_id,
         mother_id: input.mother_id,
+        facility_id: res.data.facility_id ?? getActiveFacilityId() ?? null,
         sync_status: "synced",
         updated_at: Date.now(),
       }).catch(() => {})
@@ -179,32 +213,7 @@ export async function createAppointment(token: string, input: CreateAppointmentI
     return res
   } catch (error: any) {
     if (error instanceof TypeError || !navigator.onLine) {
-      const tempId = `temp-appt-${crypto.randomUUID()}`
-      const mother = await db.mothers.get(input.mother_id)
-      const localAppt: LocalAppointment = {
-        id: tempId,
-        appointment_id: tempId,
-        mother_id: input.mother_id,
-        user_id: mother?.user_id,
-        appointment_date: input.appointment_date,
-        appointment_time: input.appointment_time,
-        appointment_type: input.appointment_type,
-        status: "Scheduled",
-        user: mother?.user || { first_name: mother?.first_name, last_name: mother?.last_name },
-        sync_status: "pending_create",
-        updated_at: Date.now(),
-      }
-      await db.appointments.put(localAppt)
-      await silangSyncEngine.enqueue({
-        client_mutation_id: crypto.randomUUID(),
-        entity_type: "appointment",
-        action: "CREATE",
-        endpoint: "/appointment/register",
-        method: "POST",
-        payload: input,
-        temp_id: tempId,
-      })
-      return { message: "Appointment saved offline", data: localAppt as any, offline: true }
+      return saveOfflineAppointment(input)
     }
     throw error
   }

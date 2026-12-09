@@ -670,8 +670,8 @@ async function hydrateLocalMothersWithDexie(mothers: LocalMother[]): Promise<Mat
 
 export async function getMaternalRecords(token: string): Promise<MaternalListResponse> {
   const facilityId = getActiveFacilityId()
-  const filterByFacility = <T extends { facility_id?: string | null; user?: { facility_id?: string | null } | null }>(list: T[]) =>
-    facilityId ? list.filter((m) => m.facility_id === facilityId || m.user?.facility_id === facilityId) : list
+  const filterByFacility = <T extends { facility_id?: string | null; assigned_facility_id?: string | null; user?: { facility_id?: string | null } | null }>(list: T[]) =>
+    facilityId ? list.filter((m) => m.facility_id === facilityId || m.assigned_facility_id === facilityId || m.user?.facility_id === facilityId) : list
 
   const pendingMothers = filterByFacility(await db.mothers.where("sync_status").anyOf("pending_create", "pending_update").toArray().catch(() => []))
 
@@ -864,54 +864,80 @@ export async function getMaternalProfile(token: string, motherId: string): Promi
   }
 }
 
-export const registerMaternalRecord = async (token: string, input: RegisterMaternalRecordInput): Promise<RegisterMotherResponse> => {
-  const isOffline = typeof navigator !== "undefined" && !navigator.onLine
+function getCurrentSessionUserId(): string | null {
+  if (typeof window === "undefined") return null
+  for (const storage of [window.sessionStorage, window.localStorage]) {
+    for (const key of ["silang.auth.session", "silang.auth.offline-session"]) {
+      const saved = storage.getItem(key)
+      if (!saved) continue
+      try {
+        const parsed = JSON.parse(saved)
+        if (parsed?.user?.user_id) return parsed.user.user_id
+      } catch {}
+    }
+  }
+  return null
+}
 
-  if (isOffline) {
-    const tempId = `temp-m-${crypto.randomUUID()}`
-    const localMother: LocalMother = {
-      id: tempId,
-      mother_id: tempId,
+async function saveOfflineMaternalRecord(input: RegisterMaternalRecordInput): Promise<RegisterMotherResponse> {
+  const suffix = crypto.randomUUID()
+  const tempId = `temp-m-${suffix}`
+  const tempUserId = `temp-u-${suffix}`
+  const facilityId = input.facility_id ?? getActiveFacilityId() ?? undefined
+  const localMother: LocalMother = {
+    id: tempId,
+    mother_id: tempId,
+    user_id: tempUserId,
+    first_name: input.first_name,
+    middle_name: input.middle_name,
+    last_name: input.last_name,
+    phone_number: input.phone_number,
+    email: input.email,
+    address: input.address,
+    family_serial_no: input.family_serial_no,
+    birth_date: input.birth_date,
+    civil_status: input.civil_status,
+    blood_type: input.blood_type,
+    facility_id: facilityId,
+    assigned_worker_id: input.assigned_worker_id,
+    created_by_id: getCurrentSessionUserId() ?? undefined,
+    user: {
+      user_id: tempUserId,
+      facility_id: facilityId,
       first_name: input.first_name,
       middle_name: input.middle_name,
       last_name: input.last_name,
       phone_number: input.phone_number,
       email: input.email,
       address: input.address,
-      family_serial_no: input.family_serial_no,
-      birth_date: input.birth_date,
-      civil_status: input.civil_status,
-      blood_type: input.blood_type,
-      facility_id: input.facility_id ?? getActiveFacilityId() ?? undefined,
-      assigned_worker_id: input.assigned_worker_id,
-      user: {
-        first_name: input.first_name,
-        middle_name: input.middle_name,
-        last_name: input.last_name,
-        phone_number: input.phone_number,
-        email: input.email,
-        address: input.address,
-      },
-      pregnancies: [],
-      sync_status: "pending_create",
-      updated_at: Date.now(),
-    }
-    await db.mothers.put(localMother)
-    await silangSyncEngine.enqueue({
-      client_mutation_id: crypto.randomUUID(),
-      entity_type: "mother",
-      action: "CREATE",
-      endpoint: "/mother/register",
-      method: "POST",
-      payload: input,
-      temp_id: tempId,
-    })
-    return {
-      message: "Maternal record saved offline",
-      result: { mother: localMother as any },
-      mother: localMother as any,
-      offline: true,
-    }
+    },
+    pregnancies: [],
+    sync_status: "pending_create",
+    updated_at: Date.now(),
+  }
+  await db.mothers.put(localMother)
+  await silangSyncEngine.enqueue({
+    client_mutation_id: crypto.randomUUID(),
+    entity_type: "mother",
+    action: "CREATE",
+    endpoint: "/mother/register",
+    method: "POST",
+    payload: input,
+    temp_id: tempId,
+  })
+  return {
+    message: "Maternal record saved offline",
+    result: { mother: localMother as any },
+    mother: localMother as any,
+    offline: true,
+  }
+}
+
+export const registerMaternalRecord = async (token: string, input: RegisterMaternalRecordInput): Promise<RegisterMotherResponse> => {
+  const isOffline = typeof navigator !== "undefined" && !navigator.onLine
+
+  if (isOffline) {
+    return saveOfflineMaternalRecord(input)
   }
 
   try {
@@ -921,10 +947,13 @@ export const registerMaternalRecord = async (token: string, input: RegisterMater
       body: JSON.stringify(input),
     })
     const mother = res.result?.mother ?? res.mother
+    const userObj = res.result?.user ?? (mother as any)?.user
     if (mother?.mother_id) {
       await db.mothers.put({
         ...mother,
         id: mother.mother_id,
+        user_id: (mother as any).user_id ?? userObj?.user_id ?? null,
+        user: userObj ?? (mother as any).user,
         facility_id: (mother as any).facility_id ?? input.facility_id ?? getActiveFacilityId() ?? null,
         first_name: input.first_name,
         middle_name: input.middle_name,
@@ -939,50 +968,7 @@ export const registerMaternalRecord = async (token: string, input: RegisterMater
     return res
   } catch (error: any) {
     if (error instanceof TypeError || !navigator.onLine) {
-      const tempId = `temp-m-${crypto.randomUUID()}`
-      const localMother: LocalMother = {
-        id: tempId,
-        mother_id: tempId,
-        first_name: input.first_name,
-        middle_name: input.middle_name,
-        last_name: input.last_name,
-        phone_number: input.phone_number,
-        email: input.email,
-        address: input.address,
-        family_serial_no: input.family_serial_no,
-        birth_date: input.birth_date,
-        civil_status: input.civil_status,
-        blood_type: input.blood_type,
-        facility_id: input.facility_id ?? getActiveFacilityId() ?? undefined,
-        assigned_worker_id: input.assigned_worker_id,
-        user: {
-          first_name: input.first_name,
-          middle_name: input.middle_name,
-          last_name: input.last_name,
-          phone_number: input.phone_number,
-          email: input.email,
-          address: input.address,
-        },
-        pregnancies: [],
-        sync_status: "pending_create",
-        updated_at: Date.now(),
-      }
-      await db.mothers.put(localMother)
-      await silangSyncEngine.enqueue({
-        client_mutation_id: crypto.randomUUID(),
-        entity_type: "mother",
-        action: "CREATE",
-        endpoint: "/mother/register",
-        method: "POST",
-        payload: input,
-        temp_id: tempId,
-      })
-      return {
-        message: "Maternal record saved offline",
-        result: { mother: localMother as any },
-        mother: localMother as any,
-        offline: true,
-      }
+      return saveOfflineMaternalRecord(input)
     }
     throw error
   }

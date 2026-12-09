@@ -257,6 +257,7 @@ export interface OfflineQueueItem {
     | "pregnancy"
     | "prenatal_visit"
     | "appointment"
+    | "closed_date"
     | "prescription"
     | "lab_screening"
     | "referral"

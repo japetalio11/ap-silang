@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { DateInput } from "@/components/ui/date-input"
+import { useAuthSession } from "@/features/auth/auth-session"
 import { saveClosedDate } from "@/features/calendar/closed-dates"
 
 interface AddDateProps {
@@ -17,6 +18,7 @@ interface AddDateProps {
 }
 
 export function AddDate({ open, onClose, facilityId, onDateAdded }: AddDateProps) {
+  const { session } = useAuthSession()
   const [date, setDate] = useState(() => format(new Date(), "yyyy-MM-dd"))
   const [reason, setReason] = useState("")
   const [submitting, setSubmitting] = useState(false)
@@ -35,7 +37,7 @@ export function AddDate({ open, onClose, facilityId, onDateAdded }: AddDateProps
     }
     setSubmitting(true)
     try {
-      saveClosedDate(date, reason || "Clinic Closed / Holiday", facilityId)
+      saveClosedDate(date, reason || "Clinic Closed / Holiday", facilityId, session?.token)
       toast.success(`Date ${date} marked as closed`)
       handleClose()
       onDateAdded?.()

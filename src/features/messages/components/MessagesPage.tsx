@@ -48,6 +48,7 @@ import { toast } from "sonner"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useAuthSession } from "@/features/auth/auth-session"
 import { useSocket } from "@/context/SocketContext"
+import { silangSyncEngine } from "@/lib/sync/silangSyncEngine"
 import {
   createMessage,
   getMessageMothers,
@@ -309,11 +310,16 @@ export function MessagesPage() {
         }
         return merged
       })
-      setSelectedId((current) =>
-        nextConversations.some((conversation) => conversation.id === current)
-          ? current
-          : (nextConversations[0]?.id ?? "")
-      )
+      setSelectedId((current) => {
+        if (nextConversations.some((conversation) => conversation.id === current)) {
+          return current
+        }
+        const canonical = silangSyncEngine.getCanonicalId(current)
+        if (canonical && nextConversations.some((conversation) => conversation.id === canonical)) {
+          return canonical
+        }
+        return nextConversations[0]?.id ?? ""
+      })
     } catch (error) {
       if (!inboxErrorShownRef.current) {
         inboxErrorShownRef.current = true
@@ -501,11 +507,18 @@ export function MessagesPage() {
       }
       void loadInbox()
     }
+    const handleInboxRefresh = () => {
+      void loadInbox()
+    }
     window.addEventListener("silang:message-synced", handleMessageSynced)
+    window.addEventListener("silang:maternal-records-updated", handleInboxRefresh)
+    window.addEventListener("silang:outbox-updated", handleInboxRefresh)
     return () => {
       window.clearTimeout(initialLoad)
       window.clearInterval(interval)
       window.removeEventListener("silang:message-synced", handleMessageSynced)
+      window.removeEventListener("silang:maternal-records-updated", handleInboxRefresh)
+      window.removeEventListener("silang:outbox-updated", handleInboxRefresh)
     }
   }, [loadInbox])
 

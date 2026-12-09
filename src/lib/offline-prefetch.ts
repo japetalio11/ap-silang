@@ -1,4 +1,6 @@
 import { apiRequest } from "@/lib/api"
+import { persistAppointmentsBatch, type AppointmentRecord } from "@/features/calendar/api"
+import { fetchClosedDates } from "@/features/calendar/closed-dates"
 import { persistActiveMothersBatch, type MaternalRecord } from "@/features/maternal-records/api"
 import { db } from "@/lib/db/silangDatabase"
 
@@ -117,7 +119,7 @@ export async function warmOfflineData(token: string, userId: string, facilityId?
   try {
     const coreReads = await Promise.allSettled([
       apiRequest<{ result?: MaternalRecord[] }>("/mother/active", { token }),
-      apiRequest("/appointment/getAll", { token }),
+      apiRequest<{ data?: AppointmentRecord[] }>("/appointment/getAll", { token }),
       apiRequest("/referral/getAll", { token }),
       apiRequest("/message/getAll", { token }),
       apiRequest("/user/facility", { token }),
@@ -139,6 +141,18 @@ export async function warmOfflineData(token: string, userId: string, facilityId?
       if (topRecentMotherIds.length > 0) {
         await runWithLimit(topRecentMotherIds, 2, (motherId) => apiRequest(`/mother/composite/${encodeURIComponent(motherId)}`, { token }))
       }
+    }
+
+    const appointmentResponse = coreReads[1]
+    const appointments = appointmentResponse?.status === "fulfilled"
+      ? (appointmentResponse.value as { data?: AppointmentRecord[] }).data ?? []
+      : []
+    if (appointments.length > 0) {
+      await persistAppointmentsBatch(appointments, facilityId)
+    }
+
+    if (facilityId) {
+      await fetchClosedDates(facilityId, token).catch(() => {})
     }
 
     await apiRequest(`/user/${encodeURIComponent(userId)}/activities?limit=10`, { token }).catch(() => {})
