@@ -1115,6 +1115,24 @@ export class SilangSyncEngine {
                     updated_at: Date.now(),
                   })
                 }
+                const localAppts = await db.appointments.where("mother_id").equals(motherId).toArray().catch(() => [])
+                for (const appt of localAppts) {
+                  const statusLower = (appt.status || "").toLowerCase()
+                  if (
+                    appt.facility_id !== targetFacId &&
+                    ["scheduled", "confirmed", "pending", "active"].includes(statusLower)
+                  ) {
+                    await db.appointments.update(appt.id, {
+                      status: "cancelled",
+                      sync_status: "synced",
+                      updated_at: Date.now(),
+                    }).catch(() => {})
+                  }
+                }
+                if (typeof window !== "undefined") {
+                  window.dispatchEvent(new Event("silang:appointments-updated"))
+                  window.dispatchEvent(new Event("silang:maternal-records-updated"))
+                }
               }
             }
             const resFac = (resAny?.result ?? resAny?.facility ?? resAny?.data) as Record<string, any> | undefined

@@ -1,6 +1,6 @@
 import { RefreshButton } from "@/components/ui/refresh-button"
 import { useState, type ReactNode } from "react"
-import { Activity, Baby, Ban, CalendarClock, CalendarDays, ClipboardList, Download, FileText, HeartPulse, Pencil, Plus, Scale, Search, ShieldCheck, Thermometer, Trash2, UserRound, X, type LucideIcon } from "lucide-react"
+import { Activity, Baby, Ban, Building2, CalendarClock, CalendarDays, ClipboardList, Download, FileText, HeartPulse, Info, Pencil, Plus, Scale, Search, ShieldCheck, Thermometer, Trash2, UserRound, X, type LucideIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -140,6 +140,7 @@ export function AppointmentDetailsDialog({
   onAddPrescription,
   onRefresh,
   readOnly = false,
+  isOriginFacilityReadOnly = false,
   preventDismiss = false,
   children,
 }: {
@@ -156,6 +157,7 @@ export function AppointmentDetailsDialog({
   onAddPrescription?: () => void
   onRefresh?: () => void
   readOnly?: boolean
+  isOriginFacilityReadOnly?: boolean
   preventDismiss?: boolean
   children?: ReactNode
 }) {
@@ -213,7 +215,16 @@ export function AppointmentDetailsDialog({
               <DetailRow label={appointment ? "Date & time" : "Visit date"} icon={CalendarClock}>{appointment ? appointmentDateLabel : visitDateLabel}</DetailRow>
               <DetailRow label="Purpose" icon={ClipboardList}>{appointment?.reason || consultation?.chief_complaint || "Not recorded"}</DetailRow>
               <DetailRow label="Pregnancy" icon={Baby}>{pregnancy ? `G${pregnancy.gravida ?? "—"} P${pregnancy.parity ?? "—"} · LMP ${pregnancy.lmp_date ? new Date(pregnancy.lmp_date).toLocaleDateString() : "—"}` : "No pregnancy linked"}</DetailRow>
+              {appointment?.facility?.facility_name && (
+                <DetailRow label="Facility" icon={Building2} className="sm:col-span-2">{appointment.facility.facility_name}</DetailRow>
+              )}
             </dl>
+            {isOriginFacilityReadOnly && (
+              <div className="mt-3 flex items-center gap-2 rounded-md border border-sidebar-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                <Info className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>Recorded at {appointment?.facility?.facility_name || "a previous facility"} — historical view only.</span>
+              </div>
+            )}
           </section>
 
           <section aria-labelledby="appointment-consultation-heading">
@@ -260,7 +271,7 @@ export function AppointmentDetailsDialog({
 
       {children}
 
-      {!readOnly && (appointment || consultation) && (onEdit || onDelete || onCancel) && (
+      {!readOnly && !isOriginFacilityReadOnly && (appointment || consultation) && (onEdit || onDelete || onCancel) && (
         <div className="sticky bottom-0 flex items-center justify-end gap-2 border-t border-border bg-background/95 px-5 py-3 backdrop-blur-sm">
           {onDelete && (
             <Button
