@@ -197,6 +197,7 @@ export type MaternalRecord = {
   profile_url?: string | null
   photo_url?: string | null
   pregnancies?: MaternalPregnancy[]
+  risk_level?: string | null
   sync_status?: string
 }
 
@@ -215,9 +216,43 @@ export function getLatestMaternalPregnancy(pregnancies?: MaternalPregnancy[]) {
 }
 
 export function getLatestPrenatalVisit(pregnancy?: MaternalPregnancy) {
-  return [...(pregnancy?.prenatalVisits ?? [])].sort((a, b) =>
-    new Date(b.visit_date ?? 0).getTime() - new Date(a.visit_date ?? 0).getTime()
-  )[0]
+  return [...(pregnancy?.prenatalVisits ?? [])].sort((a, b) => {
+    const dateDiff = new Date(b.visit_date ?? 0).getTime() - new Date(a.visit_date ?? 0).getTime()
+    if (dateDiff !== 0) return dateDiff
+    return (Number(b.visit_number) || 0) - (Number(a.visit_number) || 0)
+  })[0]
+}
+
+export function getLatestMotherVisit(
+  record?: Pick<MaternalCompositeRecord, "pregnancies" | "prenatalVisits"> | null
+): MaternalPrenatalVisit | undefined {
+  if (!record) return undefined
+  const latestPregnancy = getLatestMaternalPregnancy(record.pregnancies)
+  const visitFromLatestPregnancy = getLatestPrenatalVisit(latestPregnancy)
+  if (visitFromLatestPregnancy) return visitFromLatestPregnancy
+
+  const allVisits: MaternalPrenatalVisit[] = []
+  const seen = new Set<string>()
+  for (const pregnancy of record.pregnancies ?? []) {
+    for (const visit of pregnancy.prenatalVisits ?? []) {
+      const key = visit.visit_id || `${visit.visit_date}-${visit.visit_number}`
+      if (key && seen.has(key)) continue
+      if (key) seen.add(key)
+      allVisits.push(visit)
+    }
+  }
+  for (const visit of record.prenatalVisits ?? []) {
+    const key = visit.visit_id || `${visit.visit_date}-${visit.visit_number}`
+    if (key && seen.has(key)) continue
+    if (key) seen.add(key)
+    allVisits.push(visit)
+  }
+
+  return allVisits.sort((a, b) => {
+    const dateDiff = new Date(b.visit_date ?? 0).getTime() - new Date(a.visit_date ?? 0).getTime()
+    if (dateDiff !== 0) return dateDiff
+    return (Number(b.visit_number) || 0) - (Number(a.visit_number) || 0)
+  })[0]
 }
 
 export type MaternalRiskLabel = "High Risk" | "Moderate Risk" | "Low Risk" | "Not assessed"
@@ -562,10 +597,18 @@ async function persistCompositeProfileBatch(result: MaternalCompositeRecord) {
     }
   }
 
+  const pendingVisitsExisting = await db.prenatalVisits
+    .where("sync_status")
+    .anyOf("pending_create", "pending_update")
+    .toArray()
+    .catch(() => [] as LocalPrenatalVisit[])
+  const pendingVisitIds = new Set(pendingVisitsExisting.map((v) => v.visit_id || v.id))
+  const safeVisitsToPut = visitsToPut.filter((v) => !pendingVisitIds.has(v.visit_id || v.id))
+
   await db.transaction("rw", [db.mothers, db.pregnancies, db.prenatalVisits, db.deliveryOutcomes, db.labScreenings, db.appointments, db.prescriptions], async () => {
     await db.mothers.put(motherRecord)
     if (pregsToPut.length > 0) await db.pregnancies.bulkPut(pregsToPut)
-    if (visitsToPut.length > 0) await db.prenatalVisits.bulkPut(visitsToPut)
+    if (safeVisitsToPut.length > 0) await db.prenatalVisits.bulkPut(safeVisitsToPut)
     if (deliveriesToPut.length > 0) await db.deliveryOutcomes.bulkPut(deliveriesToPut)
     if (labsToPut.length > 0) await db.labScreenings.bulkPut(labsToPut)
     if (apptsToPut.length > 0) await db.appointments.bulkPut(apptsToPut)
@@ -749,22 +792,31 @@ export async function getMaternalRecords(token: string): Promise<MaternalListRes
 }
 
 async function buildCompositeFromDexie(motherId: string): Promise<MaternalCompositeRecord | null> {
-  const localMother = await db.mothers.get(motherId)
+  const resolvedMotherId = await silangSyncEngine.resolveId(motherId)
+  const localMother = (await db.mothers.get(resolvedMotherId)) ?? (resolvedMotherId !== motherId ? await db.mothers.get(motherId) : undefined)
   if (!localMother) return null
 
-  const pregs = await db.pregnancies.where("mother_id").equals(motherId).toArray().catch(() => [])
+  const targetMotherId = localMother.mother_id || localMother.id
+  const pregs = await db.pregnancies.where("mother_id").equals(targetMotherId).toArray().catch(() => [])
   const pregIds = pregs.map((p) => p.pregnancy_id).filter(Boolean)
-  const visits = await db.prenatalVisits.where("mother_id").equals(motherId).toArray().catch(() => [])
-  const appts = await db.appointments.where("mother_id").equals(motherId).toArray().catch(() => [])
-  const labs = await db.labScreenings.where("mother_id").equals(motherId).toArray().catch(() => [])
-  const delivsByMother = await db.deliveryOutcomes.where("mother_id").equals(motherId).toArray().catch(() => [])
+  const visitsByMother = await db.prenatalVisits.where("mother_id").equals(targetMotherId).toArray().catch(() => [])
+  const visitsByPreg = pregIds.length ? await db.prenatalVisits.where("pregnancy_id").anyOf(pregIds).toArray().catch(() => []) : []
+  const allVisitsMap = new Map<string, LocalPrenatalVisit>()
+  for (const v of [...visitsByMother, ...visitsByPreg]) {
+    const key = v.visit_id || v.id
+    if (key) allVisitsMap.set(key, v)
+  }
+  const visits = Array.from(allVisitsMap.values())
+  const appts = await db.appointments.where("mother_id").equals(targetMotherId).toArray().catch(() => [])
+  const labs = await db.labScreenings.where("mother_id").equals(targetMotherId).toArray().catch(() => [])
+  const delivsByMother = await db.deliveryOutcomes.where("mother_id").equals(targetMotherId).toArray().catch(() => [])
   const delivsByPreg = pregIds.length ? await db.deliveryOutcomes.where("pregnancy_id").anyOf(pregIds).toArray().catch(() => []) : []
   const allDelivMap = new Map<string, LocalDeliveryOutcome>()
   for (const d of [...delivsByMother, ...delivsByPreg]) {
     allDelivMap.set(d.delivery_id || d.id, d)
   }
   const delivs = Array.from(allDelivMap.values())
-  const prex = await db.prescriptions.where("mother_id").equals(motherId).toArray().catch(() => [])
+  const prex = await db.prescriptions.where("mother_id").equals(targetMotherId).toArray().catch(() => [])
 
   return {
     mother_id: localMother.mother_id,
@@ -775,6 +827,7 @@ async function buildCompositeFromDexie(motherId: string): Promise<MaternalCompos
     blood_type: localMother.blood_type,
     assigned_worker_id: localMother.assigned_worker_id,
     assignedWorker: localMother.assignedWorker,
+    risk_level: localMother.risk_level,
     profile_url: localMother.profile_url || localMother.photo_url || localMother.user?.profile_url,
     photo_url: localMother.photo_url || localMother.profile_url || localMother.user?.photo_url,
     user: localMother.user ? {
@@ -846,23 +899,69 @@ async function buildCompositeFromDexie(motherId: string): Promise<MaternalCompos
   }
 }
 
+async function mergePendingVisitsIntoComposite(result: MaternalCompositeRecord): Promise<MaternalCompositeRecord> {
+  const pregIds = (result.pregnancies ?? []).map((p) => p.pregnancy_id).filter(Boolean)
+  const pendingVisits = await db.prenatalVisits
+    .where("sync_status")
+    .anyOf("pending_create", "pending_update")
+    .toArray()
+    .catch(() => [] as LocalPrenatalVisit[])
+
+  const matchingPending = pendingVisits.filter(
+    (v) => v.mother_id === result.mother_id || (v.pregnancy_id && pregIds.includes(v.pregnancy_id))
+  )
+  if (matchingPending.length === 0) return result
+
+  const updatedPregnancies = (result.pregnancies ?? []).map((p) => {
+    const pregPending = matchingPending.filter((v) => v.pregnancy_id === p.pregnancy_id)
+    if (pregPending.length === 0) return p
+    const visitMap = new Map<string, MaternalPrenatalVisit>()
+    for (const v of p.prenatalVisits ?? []) {
+      if (v.visit_id) visitMap.set(v.visit_id, v)
+    }
+    for (const v of pregPending) {
+      const key = v.visit_id || v.id
+      if (key) visitMap.set(key, { ...(visitMap.get(key) || {}), ...v })
+    }
+    return { ...p, prenatalVisits: Array.from(visitMap.values()) }
+  })
+
+  const directVisitMap = new Map<string, MaternalPrenatalVisit>()
+  for (const v of result.prenatalVisits ?? []) {
+    if (v.visit_id) directVisitMap.set(v.visit_id, v)
+  }
+  for (const v of matchingPending) {
+    const key = v.visit_id || v.id
+    if (key) directVisitMap.set(key, { ...(directVisitMap.get(key) || {}), ...v })
+  }
+
+  return {
+    ...result,
+    pregnancies: updatedPregnancies,
+    prenatalVisits: Array.from(directVisitMap.values()),
+  }
+}
+
 export async function getMaternalProfile(token: string, motherId: string): Promise<{ result: MaternalCompositeRecord }> {
+  const resolvedMotherId = await silangSyncEngine.resolveId(motherId)
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    const composite = await buildCompositeFromDexie(motherId)
+    const composite = await buildCompositeFromDexie(resolvedMotherId)
     if (composite) {
       return { result: composite }
     }
   }
 
   try {
-    const response = await apiRequest<{ result: MaternalCompositeRecord }>(`/mother/composite/${encodeURIComponent(motherId)}`, { token })
+    const response = await apiRequest<{ result: MaternalCompositeRecord }>(`/mother/composite/${encodeURIComponent(resolvedMotherId)}`, { token })
     const result = response.result
     if (result) {
       await persistCompositeProfileBatch(result)
+      const merged = await mergePendingVisitsIntoComposite(result)
+      return { result: merged }
     }
     return { result }
   } catch (error) {
-    const composite = await buildCompositeFromDexie(motherId)
+    const composite = await buildCompositeFromDexie(resolvedMotherId)
     if (composite) {
       return { result: composite }
     }
@@ -1384,14 +1483,127 @@ export const assignMaternalStaff = (token: string, motherId: string, staffId: st
     body: JSON.stringify({ assigned_worker_id: staffId }),
   })
 
-export const overrideMaternalRisk = (token: string, visitId: string | undefined, input: { risk_level: string; override_reason: string; pregnancy_id?: string; mother_id?: string }) =>
-  apiRequest<{ message?: string }>(visitId ? `/prenatal-visit/override-risk/${encodeURIComponent(visitId)}` : "/prenatal-visit/override-risk", {
-    method: "PUT",
-    token,
-    body: JSON.stringify(input),
-  })
+export const overrideMaternalRisk = async (
+  token: string,
+  visitId: string | undefined,
+  input: { risk_level: string; override_reason: string; pregnancy_id?: string; mother_id?: string }
+) => {
+  const resolvedVisitId = visitId ? await silangSyncEngine.resolveId(visitId) : undefined
+  const resolvedPregnancyId = input.pregnancy_id ? await silangSyncEngine.resolveId(input.pregnancy_id) : undefined
+  const resolvedMotherId = input.mother_id ? await silangSyncEngine.resolveId(input.mother_id) : undefined
+  const normalizedRiskLabel = normalizeMaternalRisk(input.risk_level)
+
+  const applyLocalRiskOverride = async (syncStatus: SyncStatus) => {
+    let targetVisit: LocalPrenatalVisit | undefined
+    if (resolvedVisitId) {
+      targetVisit = await db.prenatalVisits.get(resolvedVisitId).catch(() => undefined)
+    }
+    if (!targetVisit && visitId && visitId !== resolvedVisitId) {
+      targetVisit = await db.prenatalVisits.get(visitId).catch(() => undefined)
+    }
+    if (!targetVisit && resolvedPregnancyId) {
+      const visits = await db.prenatalVisits.where("pregnancy_id").equals(resolvedPregnancyId).toArray().catch(() => [])
+      targetVisit = visits.sort((a, b) => new Date(b.visit_date ?? 0).getTime() - new Date(a.visit_date ?? 0).getTime())[0]
+    }
+    if (!targetVisit && resolvedMotherId) {
+      const visits = await db.prenatalVisits.where("mother_id").equals(resolvedMotherId).toArray().catch(() => [])
+      targetVisit = visits.sort((a, b) => new Date(b.visit_date ?? 0).getTime() - new Date(a.visit_date ?? 0).getTime())[0]
+    }
+
+    if (targetVisit) {
+      const currentObs = targetVisit.danger_signs_observed || ""
+      const nextObs = input.override_reason
+        ? currentObs
+          ? `${currentObs} | Override: ${input.override_reason}`
+          : `Clinical Override: ${input.override_reason}`
+        : currentObs
+      await db.prenatalVisits.update(targetVisit.id, {
+        risk_level_assessed: normalizedRiskLabel,
+        danger_signs_observed: nextObs || null,
+        sync_status: syncStatus,
+        updated_at: Date.now(),
+      }).catch(() => {})
+    }
+
+    const targetPregId = targetVisit?.pregnancy_id || resolvedPregnancyId
+    if (targetPregId) {
+      await db.pregnancies.update(targetPregId, {
+        risk_level: normalizedRiskLabel,
+        updated_at: Date.now(),
+      }).catch(() => {})
+    }
+
+    const targetMotherId = targetVisit?.mother_id || resolvedMotherId
+    if (targetMotherId) {
+      await db.mothers.update(targetMotherId, {
+        risk_level: normalizedRiskLabel,
+        updated_at: Date.now(),
+      }).catch(() => {})
+    }
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("silang:maternal-records-updated"))
+    }
+    return targetVisit
+  }
+
+  const endpoint = resolvedVisitId
+    ? `/prenatal-visit/override-risk/${encodeURIComponent(resolvedVisitId)}`
+    : "/prenatal-visit/override-risk"
+  const requestPayload = {
+    ...input,
+    pregnancy_id: resolvedPregnancyId,
+    mother_id: resolvedMotherId,
+  }
+
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    const localVisit = await applyLocalRiskOverride("pending_update")
+    await silangSyncEngine.enqueue({
+      client_mutation_id: crypto.randomUUID(),
+      entity_type: "prenatal_visit",
+      action: "UPDATE",
+      endpoint,
+      method: "PUT",
+      payload: {
+        ...requestPayload,
+        risk_level_assessed: normalizedRiskLabel,
+      },
+      temp_id: localVisit?.id || resolvedVisitId,
+    })
+    return { message: "Clinical risk level updated offline", offline: true }
+  }
+
+  try {
+    const res = await apiRequest<{ message?: string; prenatalVisit?: MaternalPrenatalVisit }>(endpoint, {
+      method: "PUT",
+      token,
+      body: JSON.stringify(requestPayload),
+    })
+    await applyLocalRiskOverride("synced")
+    return res
+  } catch (error) {
+    if (isNetworkFailure(error)) {
+      const localVisit = await applyLocalRiskOverride("pending_update")
+      await silangSyncEngine.enqueue({
+        client_mutation_id: crypto.randomUUID(),
+        entity_type: "prenatal_visit",
+        action: "UPDATE",
+        endpoint,
+        method: "PUT",
+        payload: {
+          ...requestPayload,
+          risk_level_assessed: normalizedRiskLabel,
+        },
+        temp_id: localVisit?.id || resolvedVisitId,
+      })
+      return { message: "Clinical risk level updated offline", offline: true }
+    }
+    throw error
+  }
+}
 
 export type RegisterPrenatalVisitInput = {
+  mother_id?: string
   pregnancy_id: string
   health_worker_id?: string
   visit_date?: string | null
@@ -1451,11 +1663,12 @@ export const registerPrenatalVisit = async (token: string, input: RegisterPrenat
       baselineVisit,
     })
 
+    const resolvedMotherId = input.mother_id || preg?.mother_id || ""
     const localVisit: LocalPrenatalVisit = {
       id: tempVisitId,
       visit_id: tempVisitId,
       pregnancy_id: input.pregnancy_id,
-      mother_id: preg?.mother_id || "",
+      mother_id: resolvedMotherId,
       health_worker_id: input.health_worker_id,
       trimester: input.trimester,
       visit_number: input.visit_number,
@@ -1489,12 +1702,12 @@ export const registerPrenatalVisit = async (token: string, input: RegisterPrenat
         risk_level: cdssResult.risk_level_label,
         updated_at: Date.now(),
       }).catch(() => {})
-      if (preg.mother_id) {
-        await db.mothers.update(preg.mother_id, {
-          risk_level: cdssResult.risk_level_label,
-          updated_at: Date.now(),
-        }).catch(() => {})
-      }
+    }
+    if (resolvedMotherId) {
+      await db.mothers.update(resolvedMotherId, {
+        risk_level: cdssResult.risk_level_label,
+        updated_at: Date.now(),
+      }).catch(() => {})
     }
 
     await silangSyncEngine.enqueue({
@@ -1505,12 +1718,15 @@ export const registerPrenatalVisit = async (token: string, input: RegisterPrenat
       method: "POST",
       payload: {
         ...input,
-        mother_id: (input as any).mother_id || preg?.mother_id,
+        mother_id: resolvedMotherId || undefined,
         risk_level_assessed: cdssResult.risk_level_label,
         tews_score: cdssResult.tews_score,
       },
       temp_id: tempVisitId,
     })
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("silang:maternal-records-updated"))
+    }
     return {
       message: "Prenatal visit saved offline",
       prenatalVisit: localVisit as any,
@@ -1519,7 +1735,7 @@ export const registerPrenatalVisit = async (token: string, input: RegisterPrenat
   }
 
   try {
-    const res = await apiRequest<{ message?: string; prenatalVisit?: MaternalPregnancy["prenatalVisits"] extends (infer T)[] | undefined ? T : never }>("/prenatal-visit/register", {
+    const res = await apiRequest<{ message?: string; prenatalVisit?: MaternalPregnancy["prenatalVisits"] extends (infer T)[] | undefined ? T : never; cdssAssessment?: { tews_score?: number; risk_level?: string } }>("/prenatal-visit/register", {
       method: "POST",
       token,
       body: JSON.stringify(input),
@@ -1527,13 +1743,29 @@ export const registerPrenatalVisit = async (token: string, input: RegisterPrenat
     if (res.prenatalVisit) {
       const v = res.prenatalVisit as any
       if (v.visit_id) {
+        const preg = await db.pregnancies.get(v.pregnancy_id || input.pregnancy_id).catch(() => null)
+        const resolvedMotherId = input.mother_id || preg?.mother_id || ""
+        const syncedRisk = v.risk_level_assessed ? normalizeMaternalRisk(v.risk_level_assessed) : undefined
         await db.prenatalVisits.put({
           ...v,
           id: v.visit_id,
-          pregnancy_id: input.pregnancy_id,
+          pregnancy_id: v.pregnancy_id || input.pregnancy_id,
+          mother_id: resolvedMotherId,
+          tews_score: v.tews_score ?? res.cdssAssessment?.tews_score,
           sync_status: "synced",
           updated_at: Date.now(),
         }).catch(() => {})
+        if (syncedRisk) {
+          if (preg) {
+            await db.pregnancies.update(preg.id, { risk_level: syncedRisk, updated_at: Date.now() }).catch(() => {})
+          }
+          if (resolvedMotherId) {
+            await db.mothers.update(resolvedMotherId, { risk_level: syncedRisk, updated_at: Date.now() }).catch(() => {})
+          }
+        }
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("silang:maternal-records-updated"))
+        }
       }
     }
     return res
@@ -1556,11 +1788,12 @@ export const registerPrenatalVisit = async (token: string, input: RegisterPrenat
         baselineVisit,
       })
 
+      const resolvedMotherId = input.mother_id || preg?.mother_id || ""
       const localVisit: LocalPrenatalVisit = {
         id: tempVisitId,
         visit_id: tempVisitId,
         pregnancy_id: input.pregnancy_id,
-        mother_id: preg?.mother_id || "",
+        mother_id: resolvedMotherId,
         health_worker_id: input.health_worker_id,
         trimester: input.trimester,
         visit_number: input.visit_number,
@@ -1594,12 +1827,12 @@ export const registerPrenatalVisit = async (token: string, input: RegisterPrenat
           risk_level: cdssResult.risk_level_label,
           updated_at: Date.now(),
         }).catch(() => {})
-        if (preg.mother_id) {
-          await db.mothers.update(preg.mother_id, {
-            risk_level: cdssResult.risk_level_label,
-            updated_at: Date.now(),
-          }).catch(() => {})
-        }
+      }
+      if (resolvedMotherId) {
+        await db.mothers.update(resolvedMotherId, {
+          risk_level: cdssResult.risk_level_label,
+          updated_at: Date.now(),
+        }).catch(() => {})
       }
 
       await silangSyncEngine.enqueue({
@@ -1610,12 +1843,15 @@ export const registerPrenatalVisit = async (token: string, input: RegisterPrenat
         method: "POST",
         payload: {
           ...input,
-          mother_id: (input as any).mother_id || preg?.mother_id,
+          mother_id: resolvedMotherId || undefined,
           risk_level_assessed: cdssResult.risk_level_label,
           tews_score: cdssResult.tews_score,
         },
         temp_id: tempVisitId,
       })
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("silang:maternal-records-updated"))
+      }
       return {
         message: "Prenatal visit saved offline",
         prenatalVisit: localVisit as any,

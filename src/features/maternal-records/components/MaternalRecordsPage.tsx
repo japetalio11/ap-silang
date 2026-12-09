@@ -31,7 +31,7 @@ import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { differenceInCalendarDays, format, isValid } from "date-fns"
 import { useAuthSession } from "@/features/auth/auth-session"
-import { connectMotherToFacility, deleteMaternalRecord, getLatestMaternalPregnancy, getLatestPrenatalVisit, getMaternalRecords, normalizeMaternalRisk, registerMaternalRecord, registerPregnancy, uploadMaternalAvatar, type MaternalRecord } from "../api"
+import { connectMotherToFacility, deleteMaternalRecord, getLatestMaternalPregnancy, getLatestMotherVisit, getMaternalRecords, normalizeMaternalRisk, registerMaternalRecord, registerPregnancy, uploadMaternalAvatar, type MaternalRecord } from "../api"
 import { MaternalAvatar } from "./MaternalAvatar"
 import { evaluateLocalVisitRisk } from "@/lib/cdss/cdssEngine"
 
@@ -134,18 +134,25 @@ export function MaternalRecordsPage() {
     const token = session?.token
     if (!token) return
     let active = true
-    getMaternalRecords(token)
-      .then((response) => { if (active) setRecords(Array.isArray(response.result) ? response.result : []) })
-      .catch((error: unknown) => { if (active) toast.error(error instanceof Error ? error.message : "Unable to load maternal records") })
-      .finally(() => { if (active) setIsLoading(false) })
-    return () => { active = false }
+    const fetchRecords = () => {
+      getMaternalRecords(token)
+        .then((response) => { if (active) setRecords(Array.isArray(response.result) ? response.result : []) })
+        .catch((error: unknown) => { if (active) toast.error(error instanceof Error ? error.message : "Unable to load maternal records") })
+        .finally(() => { if (active) setIsLoading(false) })
+    }
+    fetchRecords()
+    window.addEventListener("silang:maternal-records-updated", fetchRecords)
+    return () => {
+      active = false
+      window.removeEventListener("silang:maternal-records-updated", fetchRecords)
+    }
   }, [session?.token])
 
   const viewRows = useMemo(() => records.map((record) => {
     const user = record.user
     const name = [user?.first_name, user?.middle_name, user?.last_name].filter(Boolean).join(" ") || "Unnamed patient"
     const latestPregnancy = getLatestMaternalPregnancy(record.pregnancies)
-    const latestVisit = getLatestPrenatalVisit(latestPregnancy)
+    const latestVisit = getLatestMotherVisit(record)
     const lmp = latestPregnancy?.lmp_date ? new Date(latestPregnancy.lmp_date) : null
     const edd = latestPregnancy?.edd_date ? new Date(latestPregnancy.edd_date) : null
     const gestationDays = lmp && isValid(lmp) ? Math.max(0, differenceInCalendarDays(new Date(), lmp)) : null

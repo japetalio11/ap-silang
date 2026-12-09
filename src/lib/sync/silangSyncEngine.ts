@@ -764,23 +764,95 @@ export class SilangSyncEngine {
               for (const d of delivs) {
                 await db.deliveryOutcomes.update(d.id, { pregnancy_id: serverPregId })
               }
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new Event("silang:maternal-records-updated"))
+              }
             }
           } else if (item.entity_type === "prenatal_visit" && item.action === "CREATE") {
             const resVisit = (resAny?.prenatalVisit ?? resAny?.result?.prenatalVisit ?? resAny?.result ?? resAny?.data) as Record<string, any> | undefined
             const serverVisitId = (resVisit?.visit_id || resVisit?.id) as string | undefined
+            const serverPregId = (resVisit?.pregnancy_id as string) || (resolvedPayload.pregnancy_id as string) || undefined
+            const serverRisk = (resVisit?.risk_level_assessed as string) || (resolvedPayload.risk_level_assessed as string) || undefined
+            const serverTews = (resVisit?.tews_score as number | undefined) ?? (resAny?.cdssAssessment?.tews_score as number | undefined)
             if (serverVisitId && item.temp_id) {
               await this.recordMapping(item.temp_id, serverVisitId, "prenatal_visit")
               const localVisit = await db.prenatalVisits.get(item.temp_id)
+              const resolvedMotherId =
+                (resolvedPayload.mother_id as string) ||
+                (localVisit?.mother_id ? this.tempIdMap.get(localVisit.mother_id) || localVisit.mother_id : undefined) ||
+                (serverPregId ? (await db.pregnancies.get(serverPregId).catch(() => null))?.mother_id : undefined) ||
+                ""
               if (localVisit) {
                 await db.prenatalVisits.delete(item.temp_id)
                 await db.prenatalVisits.put({
                   ...localVisit,
+                  ...(resVisit || {}),
                   id: serverVisitId,
                   visit_id: serverVisitId,
+                  pregnancy_id: serverPregId || (this.tempIdMap.get(localVisit.pregnancy_id) || localVisit.pregnancy_id),
+                  mother_id: resolvedMotherId,
+                  risk_level_assessed: serverRisk || localVisit.risk_level_assessed,
+                  tews_score: serverTews ?? localVisit.tews_score,
                   sync_status: "synced",
                   updated_at: Date.now(),
                 })
+              } else if (resVisit) {
+                await db.prenatalVisits.put({
+                  ...resVisit,
+                  id: serverVisitId,
+                  visit_id: serverVisitId,
+                  pregnancy_id: serverPregId || "",
+                  mother_id: resolvedMotherId,
+                  risk_level_assessed: serverRisk,
+                  tews_score: serverTews,
+                  sync_status: "synced",
+                  updated_at: Date.now(),
+                } as any)
               }
+              if (serverRisk) {
+                const targetPregId = serverPregId || (localVisit?.pregnancy_id ? this.tempIdMap.get(localVisit.pregnancy_id) || localVisit.pregnancy_id : undefined)
+                if (targetPregId) {
+                  await db.pregnancies.update(targetPregId, { risk_level: serverRisk, updated_at: Date.now() }).catch(() => {})
+                }
+                if (resolvedMotherId) {
+                  await db.mothers.update(resolvedMotherId, { risk_level: serverRisk, updated_at: Date.now() }).catch(() => {})
+                }
+              }
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new Event("silang:maternal-records-updated"))
+              }
+            }
+          } else if (item.entity_type === "prenatal_visit" && item.action === "UPDATE") {
+            const resVisit = (resAny?.prenatalVisit ?? resAny?.result ?? resAny?.data) as Record<string, any> | undefined
+            const rawId = String(resVisit?.visit_id || item.temp_id || resolvedEndpoint.split("/").pop() || "")
+            const visitId = this.tempIdMap.get(rawId) || rawId
+            const serverRisk = (resVisit?.risk_level_assessed as string) || (resAny?.risk_level as string) || (resolvedPayload.risk_level_assessed as string) || (resolvedPayload.risk_level as string) || undefined
+            const serverTews = (resVisit?.tews_score as number | undefined) ?? (resAny?.cdssAssessment?.tews_score as number | undefined)
+            const localVisit = visitId ? await db.prenatalVisits.get(visitId).catch(() => null) : null
+            if (localVisit) {
+              await db.prenatalVisits.update(localVisit.id, {
+                ...localVisit,
+                ...(resVisit || {}),
+                id: localVisit.id,
+                visit_id: localVisit.visit_id,
+                risk_level_assessed: serverRisk || localVisit.risk_level_assessed,
+                tews_score: serverTews ?? localVisit.tews_score,
+                sync_status: "synced",
+                updated_at: Date.now(),
+              }).catch(() => {})
+            }
+            if (serverRisk) {
+              const targetPregId = (resVisit?.pregnancy_id as string) || (resolvedPayload.pregnancy_id as string) || localVisit?.pregnancy_id
+              const targetMotherId = (resolvedPayload.mother_id as string) || localVisit?.mother_id
+              if (targetPregId) {
+                await db.pregnancies.update(targetPregId, { risk_level: serverRisk, updated_at: Date.now() }).catch(() => {})
+              }
+              if (targetMotherId) {
+                await db.mothers.update(targetMotherId, { risk_level: serverRisk, updated_at: Date.now() }).catch(() => {})
+              }
+            }
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new Event("silang:maternal-records-updated"))
             }
           } else if (item.entity_type === "delivery_outcome" && item.action === "CREATE") {
             const resDel = (response?.data ?? response?.result ?? response?.delivery ?? response) as Record<string, unknown> | undefined

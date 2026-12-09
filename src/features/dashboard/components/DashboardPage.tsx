@@ -33,7 +33,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { ExportCalendarModal } from "@/features/calendar/components/ExportCalendarModal"
 import { appointmentToEvent, getAppointments, type AppointmentRecord } from "@/features/calendar/api"
 import { useAuthSession } from "@/features/auth/auth-session"
-import { getLatestMaternalPregnancy, getLatestPrenatalVisit, getMaternalRecords, normalizeMaternalRisk, type MaternalRecord } from "@/features/maternal-records/api"
+import { getLatestMaternalPregnancy, getLatestMotherVisit, getMaternalRecords, normalizeMaternalRisk, type MaternalRecord } from "@/features/maternal-records/api"
+import { evaluateLocalVisitRisk } from "@/lib/cdss/cdssEngine"
 
 type AppointmentView = "today" | "upcoming" | "completed" | "cancelled"
 type AppointmentRow = { appointment: AppointmentRecord; mother?: MaternalRecord; name: string; serial: string; start: Date | null; status: string; searchText: string }
@@ -194,14 +195,35 @@ export function DashboardPage() {
     const status = getLatestMaternalPregnancy(mother.pregnancies)?.pregnancy_status?.toLowerCase() ?? ""
     return status === "active" || status === "ongoing"
   }).length
-  const highRiskCount = mothers.filter((mother) => {
+  const resolveMotherRiskLabel = (mother: MaternalRecord) => {
     const latestPregnancy = getLatestMaternalPregnancy(mother.pregnancies)
-    return normalizeMaternalRisk(getLatestPrenatalVisit(latestPregnancy)?.risk_level_assessed) === "High Risk"
-  }).length
+    const latestVisit = getLatestMotherVisit(mother)
+    if (latestVisit?.risk_level_assessed) return normalizeMaternalRisk(latestVisit.risk_level_assessed)
+    if (latestVisit) {
+      return evaluateLocalVisitRisk({
+        vitals: {
+          bp_systolic: latestVisit.bp_systolic,
+          bp_diastolic: latestVisit.bp_diastolic,
+          pulse_rate_bpm: latestVisit.pulse_rate_bpm,
+          temperature_celsius: latestVisit.temperature_celsius,
+          has_vaginal_bleeding: Boolean(latestVisit.has_vaginal_bleeding),
+          has_fever: Boolean(latestVisit.has_fever),
+          has_edema: Boolean(latestVisit.has_edema),
+          has_pallor: Boolean(latestVisit.has_pallor),
+          danger_signs_observed: latestVisit.danger_signs_observed,
+        },
+        mother: { age: mother.age },
+        pregnancy: mother.pregnancies?.find((p) => p.pregnancy_id === latestVisit.pregnancy_id) ?? latestPregnancy,
+      }).risk_level_label
+    }
+    const fallbackRisk = latestPregnancy?.risk_level ?? mother.risk_level
+    return fallbackRisk ? normalizeMaternalRisk(fallbackRisk) : "Not assessed"
+  }
+
+  const highRiskCount = mothers.filter((mother) => resolveMotherRiskLabel(mother) === "High Risk").length
   const pendingTriageCount = mothers.filter((mother) => {
-    const latestPregnancy = getLatestMaternalPregnancy(mother.pregnancies)
-    const hasVisit = Boolean(getLatestPrenatalVisit(latestPregnancy))
-    return hasVisit && normalizeMaternalRisk(getLatestPrenatalVisit(latestPregnancy)?.risk_level_assessed) === "Not assessed"
+    const hasVisit = Boolean(getLatestMotherVisit(mother))
+    return hasVisit && resolveMotherRiskLabel(mother) === "Not assessed"
   }).length
 
   const metrics = [
