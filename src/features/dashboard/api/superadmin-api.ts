@@ -235,11 +235,17 @@ export async function updateFacilityRecord(token: string, payload: UpdateFacilit
 }
 
 export async function deleteFacilityRecord(token: string, facilityId: string): Promise<void> {
+  if (facilityId.startsWith("temp-fac-")) {
+    await silangSyncEngine.cancelOfflineMutation(facilityId)
+    await db.facilities.delete(facilityId).catch(() => {})
+    return
+  }
   await apiRequest(`/facility/delete/${encodeURIComponent(facilityId)}`, {
     method: "DELETE",
     token,
     body: JSON.stringify({ facility_id: facilityId }),
   })
+  await db.facilities.delete(facilityId).catch(() => {})
 }
 
 export async function toggleFacilityStatus(token: string, facilityId: string, isActive: boolean): Promise<FacilityItem> {
