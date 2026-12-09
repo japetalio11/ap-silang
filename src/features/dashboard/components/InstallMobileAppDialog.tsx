@@ -20,7 +20,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { X } from "lucide-react"
 import mobileQr from "@/assets/silang-mobile-qr.svg"
 
-const appDownloadUrl = "https://drive.google.com/file/d/14cKwzORQ0BF1UAU8F1oIJQaMgsWxHJb9/view?pli=1"
+const appDownloadUrl = "https://drive.google.com/file/d/1TtfA9mCVvb242JuM4Flaia16ZgYAvjOX/view?usp=sharing"
 
 interface InstallMobileAppDialogProps {
   open: boolean
