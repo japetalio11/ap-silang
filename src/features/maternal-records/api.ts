@@ -121,6 +121,11 @@ export type MaternalAppointment = {
   reason?: string | null
   status?: string | null
   version?: number
+  facility_id?: string | null
+  facility?: {
+    facility_id?: string
+    facility_name?: string
+  } | null
 }
 
 export type MaternalSupplement = {
@@ -813,6 +818,7 @@ async function buildCompositeFromDexie(motherId: string): Promise<MaternalCompos
       status: a.status,
       user_id: a.user_id,
       facility_id: a.facility_id,
+      facility: a.facility,
     })),
     deliveries: delivs.map((d) => ({
       delivery_id: d.delivery_id,

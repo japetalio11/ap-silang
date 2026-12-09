@@ -973,12 +973,14 @@ export function MaternalProfilePage() {
   useEffect(() => {
     if (maternalRecord) document.title = `${patientName} - Silang`
   }, [maternalRecord, patientName])
+  const activeStaffFacilityId = session?.user?.facility_id
+  const isOtherFacilityAppointment = (appt?: MaternalAppointment | null) =>
+    Boolean(appt?.facility_id && activeStaffFacilityId && appt.facility_id !== activeStaffFacilityId && !isSuperAdminView)
   const currentPregnancy = getLatestMaternalPregnancy(maternalRecord?.pregnancies)
   const selectedAppointment = maternalRecord?.appointments?.find((appointment) => appointment.appointment_id === selectedAppointmentId)
+  const selectedApptOtherFacility = isOtherFacilityAppointment(selectedAppointment)
   const appointmentVisit = selectedVitalVisit?.visit
   const appointmentPregnancy = selectedVitalVisit?.pregnancy ?? maternalRecord?.pregnancies?.find((pregnancy) => pregnancy.pregnancy_id === appointmentVisit?.pregnancy_id)
-  // The profile prescription tab is the canonical mother-level list. Keep the
-  // drawer in sync with it, since existing prescriptions may not carry visit IDs.
   const appointmentSupplements = maternalRecord?.supplements ?? []
   const latestVisit = getLatestPrenatalVisit(currentPregnancy)
   const localCdss = useMemo(() => {
@@ -1180,8 +1182,16 @@ export function MaternalProfilePage() {
         if (matchesDate && notAlreadyMatched && candidate.visit_id) matchedVisitIds.add(candidate.visit_id)
         return matchesDate && notAlreadyMatched
       }) : undefined
+      const originFacilityName = appointment?.facility?.facility_name
+      const isOtherFacility = isOtherFacilityAppointment(appointment)
       const row: ReactNode[] = [
-        <div className="flex flex-col gap-0.5"><span className="font-medium">{baseRow[0]}</span>{visit && <span className="text-[11px] text-muted-foreground">Visit #{visit.visit_number ?? "—"} · {visit.age_of_gestation_weeks ?? "—"}w AOG</span>}</div>,
+        <div className="flex flex-col gap-0.5">
+          <span className="font-medium">{baseRow[0]}</span>
+          {visit && <span className="text-[11px] text-muted-foreground">Visit #{visit.visit_number ?? "—"} · {visit.age_of_gestation_weeks ?? "—"}w AOG</span>}
+          {originFacilityName && isOtherFacility && (
+            <span className="text-[11px] text-muted-foreground">From {originFacilityName}</span>
+          )}
+        </div>,
         visit ? `${String(baseRow[1] ?? "Appointment")} · Consultation` : baseRow[1],
         visit ? <StatusBadge status={resolveVisitRisk(visit)} /> : "—",
         baseRow[2],
@@ -1313,6 +1323,8 @@ export function MaternalProfilePage() {
       appointment_type: savedAppointment.appointment_type || event.appointmentType || "Appointment",
       reason: savedAppointment.reason ?? "",
       status: savedAppointment.status || "Scheduled",
+      facility_id: savedAppointment.facility_id ?? session?.user?.facility_id ?? null,
+      facility: savedAppointment.facility ?? (resolvedFacilityName ? { facility_id: session?.user?.facility_id ?? undefined, facility_name: resolvedFacilityName } : undefined),
     }
     setMaternalRecord((current) => current ? { ...current, appointments: [...(current.appointments ?? []), appointment] } : current)
     setAppointmentRowsState((current) => [...current, [
@@ -1523,22 +1535,26 @@ export function MaternalProfilePage() {
                     const entry = filteredAppointmentEntries[rowIndex]
                     const appt = entry?.appointment
                     const vst = entry?.visit
+                    const otherFacilityAppt = isOtherFacilityAppointment(appt)
+                    const canEditAppt = Boolean(appt && !otherFacilityAppt)
                     return (
                       <TableRowActions label="Appointment actions">
                         <DropdownMenuItem onSelect={() => { if (entry) { setSelectedAppointmentId(appt?.appointment_id ?? null); setSelectedVitalVisit(vst ? { visit: vst, pregnancy: entry.pregnancy } : null); setIsAppointmentDetailsOpen(true) } }}>View Details</DropdownMenuItem>
                         {!isSuperAdminView && (
                           <>
-                            <DropdownMenuItem onSelect={() => {
-                              setAppointmentForEdit(appt ?? null)
-                              setVisitForEdit(vst ?? null)
-                              setPregnancyForEdit(entry?.pregnancy ?? null)
-                              setIsEditAppointmentOpen(true)
-                            }}>
-                              {appt && vst ? "Edit Appointment & Vitals" : appt ? "Edit Appointment" : "Edit Consultation Vitals"}
-                            </DropdownMenuItem>
+                            {(canEditAppt || vst) && (
+                              <DropdownMenuItem onSelect={() => {
+                                setAppointmentForEdit(canEditAppt ? (appt ?? null) : null)
+                                setVisitForEdit(vst ?? null)
+                                setPregnancyForEdit(entry?.pregnancy ?? null)
+                                setIsEditAppointmentOpen(true)
+                              }}>
+                                {canEditAppt && vst ? "Edit Appointment & Vitals" : canEditAppt ? "Edit Appointment" : "Edit Consultation Vitals"}
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onSelect={() => setIsVitalsOpen(true)}>Log Consultation</DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => setIsPrescriptionOpen(true)}>Create Prescription</DropdownMenuItem>
-                            {appt && (
+                            {canEditAppt && appt && (
                               <>
                                 {appt.status?.toLowerCase() !== "cancelled" && appt.status?.toLowerCase() !== "completed" && (
                                   <DropdownMenuItem variant="destructive" onSelect={() => setAppointmentToCancel(appt)}>Cancel Appointment</DropdownMenuItem>
@@ -1785,23 +1801,24 @@ export function MaternalProfilePage() {
         supplements={appointmentSupplements}
         onAddPrescription={!isSuperAdminView ? () => setIsPrescriptionOpen(true) : undefined}
         onRefresh={() => refreshHistoryTable("prescriptions")}
-        onEdit={!isSuperAdminView && (selectedAppointment || appointmentVisit) ? () => {
-          setAppointmentForEdit(selectedAppointment ?? null)
+        onEdit={!isSuperAdminView && ((selectedAppointment && !selectedApptOtherFacility) || appointmentVisit) ? () => {
+          setAppointmentForEdit(!selectedApptOtherFacility ? (selectedAppointment ?? null) : null)
           setVisitForEdit(appointmentVisit ?? null)
           setPregnancyForEdit(appointmentPregnancy ?? null)
           setIsEditAppointmentOpen(true)
         } : undefined}
-        onCancel={!isSuperAdminView && selectedAppointment ? () => {
+        onCancel={!isSuperAdminView && selectedAppointment && !selectedApptOtherFacility ? () => {
           setAppointmentToCancel(selectedAppointment)
         } : undefined}
-        onDelete={!isSuperAdminView && (selectedAppointment || appointmentVisit) ? () => {
-          if (selectedAppointment) {
+        onDelete={!isSuperAdminView && ((selectedAppointment && !selectedApptOtherFacility) || appointmentVisit) ? () => {
+          if (selectedAppointment && !selectedApptOtherFacility) {
             setAppointmentToDelete(selectedAppointment)
           } else if (appointmentVisit) {
             setVisitToDelete(appointmentVisit)
           }
         } : undefined}
         readOnly={isSuperAdminView}
+        isOriginFacilityReadOnly={selectedApptOtherFacility}
         preventDismiss={isPrescriptionOpen}
       />
       <EhrRecordPreview key={previewEhrRecord?.screening_id ?? "closed"} record={previewEhrRecord} onClose={() => setPreviewEhrRecord(null)} />

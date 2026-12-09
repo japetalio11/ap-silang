@@ -609,6 +609,7 @@ export function SuperAdminFacilityDetailPage() {
     if (isOffline) {
       const motherId = selectedMother.mother.mother_id
       const existingMother = await db.mothers.get(motherId).catch(() => undefined)
+      const targetFacName = allFacilities.find((f) => f.facility_id === targetMotherFacilityId)?.facility_name || "destination facility"
       if (existingMother) {
         await db.mothers.update(motherId, {
           facility_id: targetMotherFacilityId,
@@ -616,6 +617,21 @@ export function SuperAdminFacilityDetailPage() {
           updated_at: Date.now(),
         }).catch(() => {})
       }
+      const motherAppts = await db.appointments.where("mother_id").equals(motherId).toArray().catch(() => [])
+      for (const appt of motherAppts) {
+        const statusLower = (appt.status || "").toLowerCase()
+        if (
+          appt.facility_id !== targetMotherFacilityId &&
+          ["scheduled", "confirmed", "pending", "active"].includes(statusLower)
+        ) {
+          await db.appointments.update(appt.id, {
+            status: "Cancelled",
+            reason: appt.reason ? `${appt.reason} (Auto-cancelled: Mother transferred to ${targetFacName})` : `Auto-cancelled: Mother transferred to ${targetFacName}`,
+            updated_at: Date.now(),
+          }).catch(() => {})
+        }
+      }
+      window.dispatchEvent(new Event("silang:appointments-updated"))
       await silangSyncEngine.enqueue({
         client_mutation_id: crypto.randomUUID(),
         entity_type: "facility",
@@ -2203,6 +2219,9 @@ export function SuperAdminFacilityDetailPage() {
                 </li>
                 <li>
                   <strong className="text-foreground">Care Continuity:</strong> Prenatal logs, lab screening files, and clinical history will transfer over safely.
+                </li>
+                <li>
+                  <strong className="text-foreground">Open Appointments:</strong> Active scheduled appointments at {data.facility_name} will be automatically cancelled while keeping past appointment logs in the patient&apos;s history.
                 </li>
                 <li>
                   <strong className="text-foreground">Audit Tracking:</strong> An administrative transfer record will be logged with your notes for municipal auditing.
