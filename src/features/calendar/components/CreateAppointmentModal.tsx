@@ -94,8 +94,10 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
     : mothers.find((mother) => mother.id === selectedMotherId)
   const matchingMothers = useMemo(() => {
     const query = motherQuery.trim().toLowerCase()
-    if (!query) return mothers
-    return mothers.filter((mother) => `${mother.name} ${mother.serial}`.toLowerCase().includes(query))
+    const list = !query
+      ? mothers
+      : mothers.filter((mother) => `${mother.name} ${mother.serial}`.toLowerCase().includes(query))
+    return [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
   }, [motherQuery, mothers])
 
   const resetFormState = () => {

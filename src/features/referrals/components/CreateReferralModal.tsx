@@ -106,11 +106,13 @@ export function CreateReferralModal({ open, onOpenChange, mothers, facilities, o
   const matchingMothers = useMemo(() => {
     const query = motherSearchQuery.trim().toLowerCase()
     if (!query) return []
-    return mothers.filter((mother) => {
-      const name = getMotherFullName(mother).toLowerCase()
-      const serial = (mother.family_serial_no || "").toLowerCase()
-      return name.includes(query) || serial.includes(query)
-    })
+    return mothers
+      .filter((mother) => {
+        const name = getMotherFullName(mother).toLowerCase()
+        const serial = (mother.family_serial_no || "").toLowerCase()
+        return name.includes(query) || serial.includes(query)
+      })
+      .sort((a, b) => getMotherFullName(a).localeCompare(getMotherFullName(b), undefined, { sensitivity: "base" }))
   }, [mothers, motherSearchQuery])
 
   const close = () => {

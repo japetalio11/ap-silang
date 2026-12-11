@@ -46,6 +46,7 @@ import { getUserNotifications, markAllNotificationsRead, markNotificationRead, t
 import { useSocket } from "@/context/SocketContext"
 import { toast } from "sonner"
 import { PageGuide } from "@/components/ui/contextual-tour"
+import { RoleContextBadge } from "@/components/ui/role-context-badge"
 
 export function AppHeader() {
   const { theme, setTheme } = useTheme()
@@ -418,6 +419,7 @@ export function AppHeader() {
         </div>
 
         <div className="hidden md:flex items-center gap-2">
+          <RoleContextBadge role={session?.user.role} facilityType={session?.facility?.type} />
           <PageGuide />
           <Button type="button" variant="outline" onClick={() => setIsSyncDrawerOpen(true)} className="h-8 px-2.5 text-xs font-medium gap-2 border-sidebar-border bg-background dark:bg-black">
             <span className="relative flex size-2" aria-hidden="true">
@@ -471,16 +473,19 @@ export function AppHeader() {
           </DropdownMenu>
         </div>
 
-        <div className="flex md:hidden w-full items-center justify-between">
-          <Breadcrumb>
-            <BreadcrumbList className="text-xs">
-              <BreadcrumbItem>
-                <BreadcrumbPage className="text-xs font-normal">
-                  {isMaternalProfile ? profileBreadcrumb : isMaternalArea ? "Maternal Records" : pageTitle}
-                </BreadcrumbPage>
-              </BreadcrumbItem>
-            </BreadcrumbList>
-          </Breadcrumb>
+        <div className="flex md:hidden w-full items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Breadcrumb>
+              <BreadcrumbList className="text-xs">
+                <BreadcrumbItem>
+                  <BreadcrumbPage className="text-xs font-normal truncate max-w-[115px]">
+                    {isMaternalProfile ? profileBreadcrumb : isMaternalArea ? "Maternal Records" : pageTitle}
+                  </BreadcrumbPage>
+                </BreadcrumbItem>
+              </BreadcrumbList>
+            </Breadcrumb>
+            <RoleContextBadge role={session?.user.role} facilityType={session?.facility?.type} compact />
+          </div>
           <div className="flex items-center gap-1">
             <PageGuide />
             <Button type="button" variant="outline" onClick={() => setIsSyncDrawerOpen(true)} className="h-8 px-2 text-xs font-medium gap-1.5 border-sidebar-border bg-background dark:bg-black">
@@ -712,11 +717,17 @@ function SelectMotherForConsultationDialog({
   const [search, setSearch] = useState("")
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return mothers
-    return mothers.filter((mother) => {
-      const name = `${mother.user?.first_name ?? ""} ${mother.user?.last_name ?? ""}`.toLowerCase()
-      const serial = (mother.family_serial_no ?? "").toLowerCase()
-      return name.includes(q) || serial.includes(q)
+    const list = !q
+      ? mothers
+      : mothers.filter((mother) => {
+          const name = `${mother.user?.first_name ?? ""} ${mother.user?.last_name ?? ""}`.toLowerCase()
+          const serial = (mother.family_serial_no ?? "").toLowerCase()
+          return name.includes(q) || serial.includes(q)
+        })
+    return [...list].sort((a, b) => {
+      const nameA = [a.user?.first_name, a.user?.middle_name, a.user?.last_name].filter(Boolean).join(" ")
+      const nameB = [b.user?.first_name, b.user?.middle_name, b.user?.last_name].filter(Boolean).join(" ")
+      return nameA.localeCompare(nameB, undefined, { sensitivity: "base" })
     })
   }, [mothers, search])
 

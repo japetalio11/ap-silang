@@ -744,7 +744,7 @@ export function SuperAdminFacilityDetailPage() {
   const filteredMothers = useMemo(() => {
     if (!data?.motherEnrollments) return []
     const term = motherQuery.trim().toLowerCase()
-    return data.motherEnrollments.filter((item) => {
+    const matched = data.motherEnrollments.filter((item) => {
       if (motherStatusFilter !== "all" && (item.status || "Active").toLowerCase() !== motherStatusFilter.toLowerCase()) {
         return false
       }
@@ -755,6 +755,11 @@ export function SuperAdminFacilityDetailPage() {
       const phone = (user?.phone_number || "").toLowerCase()
       const blood = (item.mother?.blood_type || "").toLowerCase()
       return name.includes(term) || serial.includes(term) || phone.includes(term) || blood.includes(term)
+    })
+    return [...matched].sort((a, b) => {
+      const nameA = `${a.mother?.user?.first_name || ""} ${a.mother?.user?.last_name || ""}`.trim()
+      const nameB = `${b.mother?.user?.first_name || ""} ${b.mother?.user?.last_name || ""}`.trim()
+      return nameA.localeCompare(nameB, undefined, { sensitivity: "base" })
     })
   }, [data?.motherEnrollments, motherQuery, motherStatusFilter])
 

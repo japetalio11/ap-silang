@@ -59,6 +59,7 @@ import { NotificationPopover } from "./AppHeader"
 import { silangSyncEngine } from "@/lib/sync/silangSyncEngine"
 import { InstallMobileAppDialog } from "./InstallMobileAppDialog"
 import { SuperAdminOfflinePinSetup } from "./SuperAdminOfflinePinSetup"
+import { RoleContextBadge } from "@/components/ui/role-context-badge"
 
 const superAdminNavigation = [
   { section: "", items: [{ label: "Dashboard", path: "/superadmin/overview", icon: LayoutDashboard }] },
@@ -440,6 +441,7 @@ function SuperAdminLayoutContent() {
               </Breadcrumb>
             </div>
             <div className="hidden shrink-0 items-center gap-2 md:flex">
+              <RoleContextBadge role={session?.user.role || "SuperAdmin"} />
               <PageGuide />
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -499,13 +501,16 @@ function SuperAdminLayoutContent() {
             </div>
 
             <div className="flex w-full min-w-0 items-center justify-between gap-2 md:hidden">
-              <Breadcrumb>
-                <BreadcrumbList className="min-w-0 text-xs">
-                  <BreadcrumbItem>
-                    <BreadcrumbPage className="max-w-[150px] truncate text-xs font-normal">{activeSection.label}</BreadcrumbPage>
-                  </BreadcrumbItem>
-                </BreadcrumbList>
-              </Breadcrumb>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Breadcrumb>
+                  <BreadcrumbList className="min-w-0 text-xs">
+                    <BreadcrumbItem>
+                      <BreadcrumbPage className="max-w-[115px] truncate text-xs font-normal">{activeSection.label}</BreadcrumbPage>
+                    </BreadcrumbItem>
+                  </BreadcrumbList>
+                </Breadcrumb>
+                <RoleContextBadge role={session?.user.role || "SuperAdmin"} compact />
+              </div>
               <div className="flex shrink-0 items-center gap-1">
                 <PageGuide />
                 <Tooltip>
