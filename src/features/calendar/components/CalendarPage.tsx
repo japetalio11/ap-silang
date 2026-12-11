@@ -279,6 +279,7 @@ export function CalendarPage() {
 
   const selectedDateStr = format(selectedDate, "yyyy-MM-dd")
   const selectedDateClosed = closedDates.find((item) => item.date === selectedDateStr)
+  const facilityWarningLimit = Number(session?.facility?.daily_appointment_warning_limit) || 10
 
   return (
     <div 
@@ -328,13 +329,23 @@ export function CalendarPage() {
                     onClick={() => handleSelectMonthDate(day)}
                     className={`group flex min-h-0 min-w-0 cursor-pointer flex-col p-1.5 transition-colors sm:p-2 ${dayIndex < 4 ? 'border-r border-sidebar-border' : ''} ${weekIndex < monthWeeks.length - 1 ? 'border-b border-sidebar-border' : ''} ${isSelected ? 'bg-white/5 dark:bg-white/10' : 'hover:bg-muted/30 dark:hover:bg-white/5'} ${!isCurrentMonth ? 'text-muted-foreground/50' : ''}`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1">
                       <span className={`mb-1 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-medium ${isSelected ? 'bg-foreground text-background' : isCurrentMonth ? 'text-foreground' : 'text-muted-foreground/50'}`}>
                         {format(day, 'd')}
                       </span>
-                      {closedInfo && (
-                        <span title={closedInfo.reason}><StatusBadge status="Closed" /></span>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {!closedInfo && dayEvents.filter((e) => !["cancelled", "canceled"].includes((e.status || "").toLowerCase())).length >= facilityWarningLimit && (
+                          <span
+                            title={`Daily appointment warning threshold reached (${facilityWarningLimit})`}
+                            className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                          >
+                            {dayEvents.filter((e) => !["cancelled", "canceled"].includes((e.status || "").toLowerCase())).length}/{facilityWarningLimit}
+                          </span>
+                        )}
+                        {closedInfo && (
+                          <span title={closedInfo.reason}><StatusBadge status="Closed" /></span>
+                        )}
+                      </div>
                     </div>
                     <div className="flex min-h-0 flex-col gap-1 overflow-y-auto">
                       {dayEvents.slice(0, isMobile ? 1 : 3).map((event) => (
@@ -399,7 +410,16 @@ export function CalendarPage() {
             {selectedDateEvents.length ? (
               <div className="flex flex-col gap-2 pr-1">
                 {selectedDateEvents.map((event) => <div key={event.id} className="flex items-center gap-1.5">
-                  <div className="min-w-0 flex-1"><CustomEvent event={event} onClick={handleSelectEvent} compact /></div>
+                  <div className="min-w-0 flex-1">
+                    <CustomEvent event={event} onClick={handleSelectEvent} compact />
+                    {(event.slotQueueNumber || event.queueNumber) && (
+                      <p className="mt-0.5 px-1 text-[10px] font-medium text-muted-foreground">
+                        Queue #{event.slotQueueNumber ?? event.queueNumber}
+                        {event.slotTotal ? ` of ${event.slotTotal} in time slot` : ""}
+                        {event.queueNumber ? ` · Day #${event.queueNumber}` : ""}
+                      </p>
+                    )}
+                  </div>
                   {event.appointmentId && <TableRowActions label={`Actions for ${event.patient ?? "appointment"}`}>
                     <DropdownMenuItem onSelect={() => { setIsDateAppointmentsOpen(false); setAppointmentToCancel(event) }} disabled={event.status?.toLowerCase() === "cancelled" || event.status?.toLowerCase() === "completed"} className="text-destructive focus:text-destructive">Cancel Appointment</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => { setIsDateAppointmentsOpen(false); setAppointmentToDelete(event) }} className="text-destructive focus:text-destructive">Delete Appointment</DropdownMenuItem>

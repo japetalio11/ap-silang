@@ -172,6 +172,7 @@ export function SuperAdminFacilityDetailPage() {
     address: "",
     contact_number: "",
     email: "",
+    daily_appointment_warning_limit: "10",
   })
   const [savingFacility, setSavingFacility] = useState(false)
 
@@ -253,6 +254,7 @@ export function SuperAdminFacilityDetailPage() {
         address: hub.address,
         contact_number: hub.contact_number,
         email: hub.email,
+        daily_appointment_warning_limit: String(hub.daily_appointment_warning_limit ?? 10),
       })
     } catch (error) {
       const fallbackHub = await fetchFacilityHubDetails(session.token, effectiveFacilityId).catch(() => null)
@@ -264,6 +266,7 @@ export function SuperAdminFacilityDetailPage() {
           address: fallbackHub.address,
           contact_number: fallbackHub.contact_number,
           email: fallbackHub.email,
+          daily_appointment_warning_limit: String(fallbackHub.daily_appointment_warning_limit ?? 10),
         })
       } else {
         const message = error instanceof Error ? error.message : "Failed to load facility info"
@@ -319,6 +322,7 @@ export function SuperAdminFacilityDetailPage() {
         address: editForm.address.trim(),
         contact_number: editForm.contact_number.trim(),
         email: editForm.email.trim(),
+        daily_appointment_warning_limit: Math.max(1, Number.parseInt(editForm.daily_appointment_warning_limit, 10) || 10),
       }
       const existing = await db.facilities.get(facilityId).catch(() => undefined)
       if (existing) {
@@ -354,6 +358,7 @@ export function SuperAdminFacilityDetailPage() {
         address: editForm.address.trim(),
         contact_number: editForm.contact_number.trim(),
         email: editForm.email.trim(),
+        daily_appointment_warning_limit: Math.max(1, Number.parseInt(editForm.daily_appointment_warning_limit, 10) || 10),
       })
       toast.success("Facility info updated successfully")
       setEditDialogOpen(false)
@@ -877,7 +882,7 @@ export function SuperAdminFacilityDetailPage() {
         <div className="flex items-center gap-2">
           <RefreshButton label="Refresh facility" onRefresh={() => loadData()} />
           <Button size="sm" className="h-8 gap-1.5 whitespace-nowrap" onClick={() => {
-            setEditForm({ facility_name: data.facility_name, type: normalizeFacilityType(data.type), address: data.address, contact_number: data.contact_number, email: data.email })
+            setEditForm({ facility_name: data.facility_name, type: normalizeFacilityType(data.type), address: data.address, contact_number: data.contact_number, email: data.email, daily_appointment_warning_limit: String(data.daily_appointment_warning_limit ?? 10) })
             setEditDialogOpen(true)
           }}>
             <Edit2 className="size-3.5" />
@@ -1994,6 +1999,18 @@ export function SuperAdminFacilityDetailPage() {
                   value={editForm.email}
                   onChange={(e) => setEditForm((prev) => ({ ...prev, email: e.target.value }))}
                   placeholder="facility@silang.ph"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label className="text-xs font-medium">Daily Appointment Warning Limit (Default: 10)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={editForm.daily_appointment_warning_limit}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, daily_appointment_warning_limit: e.target.value }))}
+                  placeholder="10"
                   className="h-9 text-xs"
                 />
               </div>

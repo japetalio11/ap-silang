@@ -28,6 +28,7 @@ export type AuthFacility = {
   contact_number?: string | null
   email?: string | null
   address?: string | null
+  daily_appointment_warning_limit?: number | null
 }
 
 type AuthSession = { token: string; user: AuthUser; facility?: AuthFacility }
