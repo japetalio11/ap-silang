@@ -372,7 +372,17 @@ export function DashboardPage() {
                       : pageRows.length ? pageRows.map((row) => (
                         <TableRow key={row.appointment.appointment_id} className="border-sidebar-border">
                           <TableCell className="w-12 pl-4 text-center"><Checkbox aria-label={`Select appointment for ${row.name}`} className="border-sidebar-border" /></TableCell>
-                          <TableCell className="whitespace-nowrap text-xs">{row.start ? format(row.start, "MMM d, yyyy · h:mm a") : "Date not set"}</TableCell>
+                          <TableCell className="whitespace-nowrap text-xs">
+                            <div className="flex flex-col gap-1">
+                              <span>{row.start ? format(row.start, "MMM d, yyyy · h:mm a") : "Date not set"}</span>
+                              {(row.appointment.slot_queue_number || row.appointment.queue_number) && (
+                                <span className="inline-flex w-fit items-center rounded border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                  Queue #{row.appointment.slot_queue_number ?? row.appointment.queue_number}
+                                  {row.appointment.slot_total ? ` of ${row.appointment.slot_total}` : ""}
+                                </span>
+                              )}
+                            </div>
+                          </TableCell>
                           <TableCell><div className="text-xs font-medium">{row.name}</div>{row.serial && <div className="text-xs text-muted-foreground">{row.serial}</div>}</TableCell>
                           <TableCell className="text-xs">{row.appointment.appointment_type || "Appointment"}</TableCell>
                           <TableCell className="max-w-[220px] truncate text-xs" title={row.appointment.reason || "—"}>{row.appointment.reason || "—"}</TableCell>

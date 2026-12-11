@@ -14,4 +14,9 @@ export interface AppEvent extends RBCEvent {
   notes?: string
   venue?: string
   location?: string
+  queueNumber?: number | null
+  slotQueueNumber?: number | null
+  slotTotal?: number | null
+  dailyTotal?: number | null
+  dailyWarningLimit?: number | null
 }

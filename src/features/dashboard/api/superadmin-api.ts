@@ -10,6 +10,7 @@ export type FacilityItem = {
   email: string
   type: string
   facility_profile_url?: string | null
+  daily_appointment_warning_limit?: number | null
   is_active?: boolean
 }
 
@@ -75,6 +76,7 @@ export type UpdateFacilityInput = {
   address: string
   contact_number: string
   email: string
+  daily_appointment_warning_limit?: number
 }
 
 export type StaffItem = {

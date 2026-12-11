@@ -484,8 +484,12 @@ export function PrenatalVitalsDialog({ open, onOpenChange, pregnancies, onSave }
               </div>
             </div>
             <DialogFooter className="shrink-0 flex-row justify-between gap-2 sm:justify-between px-5 pb-5 pt-3 sm:px-6 md:pb-6">
-              <div className={`ml-auto flex w-full max-w-2xl items-center gap-3 ${step > 0 ? "justify-between" : "justify-end"}`}>
-                {step > 0 && <Button type="button" variant="outline" onClick={() => setStep((current) => Math.max(0, current - 1))} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Back</Button>}
+              <div className="ml-auto flex w-full max-w-2xl items-center justify-between gap-3">
+                {step > 0 ? (
+                  <Button type="button" variant="outline" disabled={isSaving} onClick={() => setStep((current) => Math.max(0, current - 1))} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Back</Button>
+                ) : (
+                  <Button type="button" variant="outline" disabled={isSaving} onClick={() => close(false)} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Cancel</Button>
+                )}
                 <Button type="submit" disabled={isSaving} className="h-9 min-w-28 rounded-md px-4 text-xs font-medium">{isSaving ? "Saving…" : step === stepLabels.length - 1 ? "Save Encounter" : "Continue"}</Button>
               </div>
             </DialogFooter>
@@ -593,8 +597,8 @@ export function LaboratoryRecordDialog({ open, onOpenChange, pregnancies, onSave
               </div>)}
             </div>}
             <DialogFooter className="flex-row justify-between gap-3 sm:justify-between pt-3">
-              <Button type="button" variant="outline" onClick={() => close(false)} className="h-8 flex-1 text-xs sm:flex-initial sm:min-w-24">Cancel</Button>
-              <Button type="button" onClick={() => setStep(2)} className="h-8 flex-1 text-xs sm:flex-initial sm:min-w-32">Continue</Button>
+              <Button type="button" variant="outline" onClick={() => close(false)} className="h-9 flex-1 rounded-md px-4 text-xs font-medium sm:flex-initial sm:min-w-24">Cancel</Button>
+              <Button type="button" onClick={() => setStep(2)} className="h-9 flex-1 rounded-md px-4 text-xs font-medium sm:flex-initial sm:min-w-28">Continue</Button>
             </DialogFooter>
           </div>
         ) : (
@@ -617,8 +621,8 @@ export function LaboratoryRecordDialog({ open, onOpenChange, pregnancies, onSave
             </section>
             <Field id="lab-remarks" label="Remarks / Findings"><Textarea id="lab-remarks" value={remarks} onChange={(event) => setRemarks(event.target.value)} placeholder="Enter clinical observations or follow-up notes..." className="min-h-16 bg-muted/70 text-xs dark:bg-muted/60" /></Field>
             <DialogFooter className="flex-row justify-between gap-3 sm:justify-between pt-3">
-              <Button type="button" variant="outline" onClick={() => setStep(1)} className="h-8 flex-1 text-xs sm:flex-initial sm:min-w-24">Back</Button>
-              <Button type="submit" disabled={isSaving} className="h-8 flex-1 text-xs sm:flex-initial sm:min-w-36">{isSaving ? "Saving…" : "Save Health Record"}</Button>
+              <Button type="button" variant="outline" disabled={isSaving} onClick={() => setStep(1)} className="h-9 flex-1 rounded-md px-4 text-xs font-medium sm:flex-initial sm:min-w-24">Back</Button>
+              <Button type="submit" disabled={isSaving} className="h-9 flex-1 rounded-md px-4 text-xs font-medium sm:flex-initial sm:min-w-36">{isSaving ? "Saving…" : "Save Health Record"}</Button>
             </DialogFooter>
           </form>
         )}

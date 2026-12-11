@@ -228,10 +228,30 @@ export interface LocalFacility {
   contact_number: string
   email: string
   facility_profile_url?: string | null
+  daily_appointment_warning_limit?: number | null
   is_active?: boolean
   sync_status: SyncStatus
   updated_at: number
   [key: string]: any
+}
+
+export interface LocalSelfMonitoringLog {
+  id: string
+  log_id: string
+  mother_id: string
+  pregnancy_id?: string | null
+  recorded_date: string
+  period: "morning" | "evening"
+  bp_systolic: number
+  bp_diastolic: number
+  pulse_rate_bpm?: number | null
+  weight_kg?: number | string | null
+  temperature_celsius?: number | string | null
+  fetal_movement_count?: number | null
+  symptoms?: string | null
+  notes?: string | null
+  created_at?: string | null
+  updated_at: number
 }
 
 export interface IdMapping {
@@ -306,6 +326,7 @@ export class SilangDatabase extends Dexie {
   deliveryOutcomes!: Table<LocalDeliveryOutcome, string>
   staff!: Table<LocalStaff, string>
   facilities!: Table<LocalFacility, string>
+  selfMonitoringLogs!: Table<LocalSelfMonitoringLog, string>
   idMappings!: Table<IdMapping, string>
   offlineQueue!: Table<OfflineQueueItem, number>
   blobs!: Table<LocalBlob, string>
@@ -332,6 +353,9 @@ export class SilangDatabase extends Dexie {
     })
     this.version(2).stores({
       facilities: "id, facility_id, type, facility_name, sync_status, updated_at",
+    })
+    this.version(3).stores({
+      selfMonitoringLogs: "id, log_id, mother_id, recorded_date, period, updated_at",
     })
   }
 }

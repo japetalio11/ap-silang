@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { z } from "zod"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
-import { CalendarPlus, Check, Search, X } from "lucide-react"
+import { AlertTriangle, CalendarPlus, Check, Search, Users, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { DateInput } from "@/components/ui/date-input"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -16,6 +16,8 @@ import type { AppEvent } from "./types"
 import { toast } from "sonner"
 import { format } from "date-fns"
 import { fetchClosedDates, getClosedDates, type ClosedDateRecord } from "../closed-dates"
+import { getDailyAppointmentStatus, type DailyAppointmentStatus } from "../api"
+import { useAuthSession } from "@/features/auth/auth-session"
 
 const appointmentTimes = Array.from({ length: 21 }, (_, index) => {
   const totalMinutes = 7 * 60 + index * 30
@@ -51,13 +53,44 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
   loadingMothers?: boolean
   facilityId?: string | null
 }) {
+  const { session } = useAuthSession()
   const [motherQuery, setMotherQuery] = useState("")
   const [selectedMotherId, setSelectedMotherId] = useState(initialMother?.id ?? "")
   const [closedDates, setClosedDates] = useState<ClosedDateRecord[]>([])
+  const [dailyStatus, setDailyStatus] = useState<DailyAppointmentStatus | null>(null)
+  const [loadingDailyStatus, setLoadingDailyStatus] = useState(false)
+  const [capacityWarningOpen, setCapacityWarningOpen] = useState(false)
+  const [pendingSubmitValues, setPendingSubmitValues] = useState<AppointmentFormValues | null>(null)
   const form = useForm<AppointmentFormValues>({
     resolver: zodResolver(appointmentSchema),
     defaultValues: { motherId: initialMother?.id ?? "", appointmentType: "Prenatal Checkup", date: "", time: "09:00" },
   })
+  const watchedDate = form.watch("date")
+  const watchedTime = form.watch("time")
+
+  useEffect(() => {
+    if (!open || !watchedDate) {
+      setDailyStatus(null)
+      return
+    }
+    let active = true
+    setLoadingDailyStatus(true)
+    void getDailyAppointmentStatus(session?.token, {
+      facilityId: facilityId ?? session?.user.facility_id,
+      date: watchedDate,
+      time: watchedTime,
+    })
+      .then((status) => {
+        if (active) setDailyStatus(status)
+      })
+      .catch(() => {
+        if (active) setDailyStatus(null)
+      })
+      .finally(() => {
+        if (active) setLoadingDailyStatus(false)
+      })
+    return () => { active = false }
+  }, [open, watchedDate, watchedTime, facilityId, session?.token, session?.user.facility_id])
 
   useEffect(() => {
     const syncClosedDates = () => setClosedDates(getClosedDates(facilityId))
@@ -94,8 +127,10 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
     : mothers.find((mother) => mother.id === selectedMotherId)
   const matchingMothers = useMemo(() => {
     const query = motherQuery.trim().toLowerCase()
-    if (!query) return mothers
-    return mothers.filter((mother) => `${mother.name} ${mother.serial}`.toLowerCase().includes(query))
+    const list = !query
+      ? mothers
+      : mothers.filter((mother) => `${mother.name} ${mother.serial}`.toLowerCase().includes(query))
+    return [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
   }, [motherQuery, mothers])
 
   const resetFormState = () => {
@@ -108,6 +143,9 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
     form.clearErrors()
     setMotherQuery("")
     setSelectedMotherId(initialMother?.id ?? "")
+    setDailyStatus(null)
+    setCapacityWarningOpen(false)
+    setPendingSubmitValues(null)
   }
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -117,7 +155,7 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
     onOpenChange(nextOpen)
   }
 
-  const submit = async (values: AppointmentFormValues) => {
+  const finalizeSubmit = async (values: AppointmentFormValues) => {
     const mother = initialMother?.id === values.motherId ? initialMother : mothers.find((item) => item.id === values.motherId)
     if (!mother) {
       form.setError("motherId", { message: "Select a registered mother." })
@@ -155,6 +193,28 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to schedule appointment")
     }
+  }
+
+  const submit = async (values: AppointmentFormValues) => {
+    const closed = closedDates.find((item) => item.date === values.date) ?? getClosedDates(facilityId).find((item) => item.date === values.date)
+    if (closed) {
+      form.setError("date", { message: `Facility is closed on this date (${closed.reason}). Please select another date.` })
+      return
+    }
+    const status = dailyStatus && dailyStatus.date === values.date
+      ? dailyStatus
+      : await getDailyAppointmentStatus(session?.token, {
+          facilityId: facilityId ?? session?.user.facility_id,
+          date: values.date,
+          time: values.time,
+        }).catch(() => null)
+    if (status) setDailyStatus(status)
+    if (status?.is_warning_reached) {
+      setPendingSubmitValues(values)
+      setCapacityWarningOpen(true)
+      return
+    }
+    await finalizeSubmit(values)
   }
 
   return (
@@ -219,6 +279,28 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
                   {form.formState.errors.date.message}
                 </div>
               )}
+              {watchedDate && !form.formState.errors.date && (loadingDailyStatus || dailyStatus) && (
+                dailyStatus?.is_warning_reached ? (
+                  <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <div className="space-y-0.5">
+                      <p className="font-semibold">
+                        Daily advisory limit reached ({dailyStatus.total_scheduled_today} / {dailyStatus.warning_limit} scheduled)
+                      </p>
+                      <p className="opacity-90">
+                        You can still book if needed. Next queue for {dailyStatus.time_slot || watchedTime}: Queue #{dailyStatus.next_slot_queue_number ?? dailyStatus.next_queue_number}.
+                      </p>
+                    </div>
+                  </div>
+                ) : dailyStatus ? (
+                  <div className="flex items-center gap-2 rounded-md border border-sidebar-border bg-muted/40 px-3 py-2 text-[11px] text-muted-foreground">
+                    <Users className="size-3.5 shrink-0 text-primary" />
+                    <span>
+                      {dailyStatus.total_scheduled_today} of {dailyStatus.warning_limit} daily appointments scheduled · Next slot queue: <strong className="text-foreground">Queue #{dailyStatus.next_slot_queue_number ?? dailyStatus.next_queue_number}</strong>
+                    </span>
+                  </div>
+                ) : null
+              )}
             </div>
             <DialogFooter className="flex-row justify-between gap-3 pt-3 sm:justify-between">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="h-8 flex-1 text-xs sm:min-w-24 sm:flex-initial">Cancel</Button>
@@ -227,6 +309,51 @@ export function CreateAppointmentModal({ open, onOpenChange, onCreate, initialMo
           </form>
         </Form>
       </DialogContent>
+
+      <Dialog open={capacityWarningOpen} onOpenChange={(next) => { if (!next) { setCapacityWarningOpen(false); setPendingSubmitValues(null) } }}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-md gap-4 rounded-xl border-amber-500/40 bg-background p-5 text-foreground">
+          <DialogHeader className="gap-2">
+            <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+              <AlertTriangle className="size-5 shrink-0" />
+              <DialogTitle className="text-base font-semibold text-foreground">Daily Appointment Limit Notice</DialogTitle>
+            </div>
+            <DialogDescription className="text-xs leading-relaxed">
+              There are already <strong className="text-foreground">{dailyStatus?.total_scheduled_today ?? 0}</strong> users appointed on{" "}
+              <strong className="text-foreground">{pendingSubmitValues?.date || watchedDate}</strong> (warning threshold: {dailyStatus?.warning_limit ?? 10}). Do you want to continue?
+            </DialogDescription>
+          </DialogHeader>
+          <div className="rounded-md border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+            This is a non-blocking advisory warning. You may still proceed to schedule this appointment as Queue #{dailyStatus?.next_queue_number ?? 1} for the day.
+          </div>
+          <DialogFooter className="flex-row justify-between gap-2 pt-1 sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setCapacityWarningOpen(false)
+                setPendingSubmitValues(null)
+              }}
+              className="h-9 flex-1 text-xs"
+            >
+              Choose Another Date
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                const valuesToSave = pendingSubmitValues
+                setCapacityWarningOpen(false)
+                setPendingSubmitValues(null)
+                if (valuesToSave) {
+                  void finalizeSubmit(valuesToSave)
+                }
+              }}
+              className="h-9 flex-1 text-xs"
+            >
+              Continue Anyway
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   )
 }

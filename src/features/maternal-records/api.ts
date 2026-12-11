@@ -2638,3 +2638,81 @@ export const deleteMaternalSupplement = async (token: string, supplementId: stri
     throw error
   }
 }
+
+
+export type SelfMonitoringLog = {
+  log_id: string
+  mother_id: string
+  pregnancy_id?: string | null
+  recorded_date: string
+  period: "morning" | "evening"
+  bp_systolic: number
+  bp_diastolic: number
+  pulse_rate_bpm?: number | null
+  weight_kg?: number | string | null
+  temperature_celsius?: number | string | null
+  fetal_movement_count?: number | null
+  symptoms?: string | null
+  notes?: string | null
+  sync_status?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export async function getMotherSelfMonitoringLogs(token: string, motherId: string): Promise<SelfMonitoringLog[]> {
+  const resolveLocal = async (): Promise<SelfMonitoringLog[]> => {
+    const cached = await db.selfMonitoringLogs.where("mother_id").equals(motherId).toArray().catch(() => [])
+    return cached
+      .map((item) => ({
+        log_id: item.log_id,
+        mother_id: item.mother_id,
+        pregnancy_id: item.pregnancy_id ?? null,
+        recorded_date: item.recorded_date,
+        period: item.period,
+        bp_systolic: item.bp_systolic,
+        bp_diastolic: item.bp_diastolic,
+        pulse_rate_bpm: item.pulse_rate_bpm ?? null,
+        weight_kg: item.weight_kg ?? null,
+        temperature_celsius: item.temperature_celsius ?? null,
+        fetal_movement_count: item.fetal_movement_count ?? null,
+        symptoms: item.symptoms ?? null,
+        notes: item.notes ?? null,
+        created_at: item.created_at ?? null,
+      }))
+      .sort((a, b) => new Date(b.recorded_date).getTime() - new Date(a.recorded_date).getTime())
+  }
+
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return resolveLocal()
+  }
+
+  try {
+    const res = await apiRequest<{ data?: SelfMonitoringLog[] }>(`/self-monitoring/mother/${encodeURIComponent(motherId)}`, { token })
+    const list = Array.isArray(res?.data) ? res.data : []
+    if (list.length > 0) {
+      await db.selfMonitoringLogs.bulkPut(
+        list.map((item) => ({
+          id: item.log_id,
+          log_id: item.log_id,
+          mother_id: item.mother_id,
+          pregnancy_id: item.pregnancy_id ?? null,
+          recorded_date: item.recorded_date,
+          period: item.period,
+          bp_systolic: item.bp_systolic,
+          bp_diastolic: item.bp_diastolic,
+          pulse_rate_bpm: item.pulse_rate_bpm ?? null,
+          weight_kg: item.weight_kg ?? null,
+          temperature_celsius: item.temperature_celsius ?? null,
+          fetal_movement_count: item.fetal_movement_count ?? null,
+          symptoms: item.symptoms ?? null,
+          notes: item.notes ?? null,
+          created_at: item.created_at ?? null,
+          updated_at: Date.now(),
+        }))
+      ).catch(() => {})
+    }
+    return list
+  } catch {
+    return resolveLocal()
+  }
+}

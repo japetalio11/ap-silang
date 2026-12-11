@@ -127,6 +127,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
           contact_number: parsed.contact_number ?? "",
           email: parsed.email ?? "",
           address: parsed.address ?? "",
+          daily_appointment_warning_limit: Number(parsed.daily_appointment_warning_limit) || 10,
         }
       }
     } catch {}
@@ -136,6 +137,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
       contact_number: session?.facility?.contact_number ?? "",
       email: session?.facility?.email ?? "",
       address: session?.facility?.address ?? "",
+      daily_appointment_warning_limit: Number(session?.facility?.daily_appointment_warning_limit) || 10,
     }
   })
   const [accountErrors, setAccountErrors] = useState<Record<string, string>>({})
@@ -157,6 +159,17 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
   const [storageUsage, setStorageUsage] = useState({ used: 0, quota: 0 })
   const [openAddDate, setOpenAddDate] = useState(false)
   const [closedDates, setClosedDates] = useState<ClosedDateRecord[]>([])
+  const [warningLimitInput, setWarningLimitInput] = useState<string>(() => {
+    try {
+      const cached = localStorage.getItem("silang.facility.profile")
+      if (cached) {
+        const parsed = JSON.parse(cached)
+        if (parsed.daily_appointment_warning_limit) return String(parsed.daily_appointment_warning_limit)
+      }
+    } catch {}
+    return String(session?.facility?.daily_appointment_warning_limit ?? 10)
+  })
+  const [savingWarningLimit, setSavingWarningLimit] = useState(false)
 
   const refreshClosedDates = useCallback(() => {
     setClosedDates(getClosedDates(facilityId))
@@ -210,7 +223,9 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
           contact_number: current.contact_number ?? "",
           email: current.email ?? "",
           address: current.address ?? "",
+          daily_appointment_warning_limit: Number(current.daily_appointment_warning_limit) || 10,
         })
+        setWarningLimitInput(String(Number(current.daily_appointment_warning_limit) || 10))
         if (current.facility_profile_url !== undefined) {
           setFacilityLogo(current.facility_profile_url || "")
         }
@@ -223,10 +238,12 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
       const user = userResponse.result
       setAccount({ first_name: user.first_name ?? "", last_name: user.last_name ?? "", phone_number: user.phone_number ?? "", email: user.email ?? "" })
       if (facilityId) {
-        const facilityResponse = await apiRequest<{ result: { facility_name?: string; type?: string; contact_number?: string; email?: string; address?: string; facility_profile_url?: string } }>(`/facility/${encodeURIComponent(facilityId)}`, { token })
+        const facilityResponse = await apiRequest<{ result: { facility_name?: string; type?: string; contact_number?: string; email?: string; address?: string; facility_profile_url?: string; daily_appointment_warning_limit?: number } }>(`/facility/${encodeURIComponent(facilityId)}`, { token })
         const current = facilityResponse.result
         localStorage.setItem("silang.facility.profile", JSON.stringify(current))
-        setFacility({ facility_name: current.facility_name ?? "", type: current.type ?? "Rural Health Unit", contact_number: current.contact_number ?? "", email: current.email ?? "", address: current.address ?? "" })
+        const resolvedLimit = Number(current.daily_appointment_warning_limit) || 10
+        setFacility({ facility_name: current.facility_name ?? "", type: current.type ?? "Rural Health Unit", contact_number: current.contact_number ?? "", email: current.email ?? "", address: current.address ?? "", daily_appointment_warning_limit: resolvedLimit })
+        setWarningLimitInput(String(resolvedLimit))
         if (current.facility_profile_url !== undefined) {
           setFacilityLogo(current.facility_profile_url || "")
         }
@@ -249,13 +266,16 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
         current = session.facility
       }
       if (current) {
+        const resolvedLimit = Number(current.daily_appointment_warning_limit) || 10
         setFacility({
           facility_name: current.facility_name ?? "",
           type: current.type ?? "Rural Health Unit",
           contact_number: current.contact_number ?? "",
           email: current.email ?? "",
           address: current.address ?? "",
+          daily_appointment_warning_limit: resolvedLimit,
         })
+        setWarningLimitInput(String(resolvedLimit))
         return
       }
       toast.error(error instanceof Error ? error.message : "Unable to load settings")
@@ -663,6 +683,85 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
     }
   }
 
+  const saveDailyWarningLimit = async () => {
+    if (!canManageFacility) {
+      toast.error("Only administrators can update the daily appointment warning limit.")
+      return
+    }
+    const parsedLimit = Number.parseInt(warningLimitInput.trim(), 10)
+    if (Number.isNaN(parsedLimit) || parsedLimit < 1 || parsedLimit > 500) {
+      toast.error("Enter a valid whole number between 1 and 500.")
+      return
+    }
+    if (!token || !facilityId) {
+      toast.error("No facility is associated with this account.")
+      return
+    }
+
+    setSavingWarningLimit(true)
+    const payload = {
+      ...facility,
+      facility_id: facilityId,
+      facility_profile_url: facilityLogo || null,
+      daily_appointment_warning_limit: parsedLimit,
+    }
+    const isOffline = typeof navigator !== "undefined" && !navigator.onLine
+
+    const persistLocal = (nextObj: Record<string, unknown>) => {
+      try {
+        const cachedRaw = localStorage.getItem("silang.facility.profile")
+        const merged = { ...(cachedRaw ? JSON.parse(cachedRaw) : {}), ...nextObj }
+        localStorage.setItem("silang.facility.profile", JSON.stringify(merged))
+        window.dispatchEvent(new CustomEvent("silang:facility-updated", { detail: merged }))
+      } catch {}
+    }
+
+    if (isOffline) {
+      setFacility((prev) => ({ ...prev, daily_appointment_warning_limit: parsedLimit }))
+      persistLocal(payload)
+      await silangSyncEngine.enqueue({
+        client_mutation_id: crypto.randomUUID(),
+        entity_type: "facility",
+        action: "UPDATE",
+        endpoint: "/facility/update",
+        method: "PUT",
+        payload,
+      })
+      toast.success("Daily warning limit saved offline (queued for sync)")
+      setSavingWarningLimit(false)
+      return
+    }
+
+    try {
+      const response = await apiRequest<{ result: Record<string, unknown> }>("/facility/update", {
+        method: "PUT",
+        token,
+        body: JSON.stringify(payload),
+      })
+      setFacility((prev) => ({ ...prev, daily_appointment_warning_limit: parsedLimit }))
+      persistLocal(response.result ?? payload)
+      toast.success(`Daily appointment warning limit set to ${parsedLimit}`)
+    } catch (error) {
+      if (error instanceof TypeError || !navigator.onLine) {
+        setFacility((prev) => ({ ...prev, daily_appointment_warning_limit: parsedLimit }))
+        persistLocal(payload)
+        await silangSyncEngine.enqueue({
+          client_mutation_id: crypto.randomUUID(),
+          entity_type: "facility",
+          action: "UPDATE",
+          endpoint: "/facility/update",
+          method: "PUT",
+          payload,
+        })
+        toast.success("Daily warning limit saved offline (queued for sync)")
+      } else {
+        toast.error(error instanceof Error ? error.message : "Unable to update daily warning limit")
+      }
+    } finally {
+      setSavingWarningLimit(false)
+    }
+  }
+
   const updatePassword = async () => {
     const parsed = z.object({ current: z.string().min(1, "Enter your current password."), next: z.string().min(6, "Use at least 6 characters."), confirm: z.string() }).refine((values) => values.next === values.confirm, { path: ["confirm"], message: "Passwords do not match." }).safeParse(passwordFields)
     if (!parsed.success) { setPasswordError(parsed.error.issues[0]?.message ?? "Check the password fields."); return }
@@ -868,6 +967,46 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
       </TabsContent>
 
       {canManageFacility && <TabsContent value="Calendar" className="mt-0 w-full space-y-4">
+        <Card className="rounded-md border-sidebar-border shadow-none ring-0">
+          <CardHeader>
+            <CardTitle>Daily Appointment Warning Limit</CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Set an advisory threshold for scheduled appointments per day (default: 10). When reached, both clinic staff and mothers on the mobile app receive a non-blocking confirmation warning before booking.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="w-full max-w-[200px] space-y-1.5">
+                <Label htmlFor="daily-warning-limit" className="text-xs font-medium">
+                  Appointments per day
+                </Label>
+                <Input
+                  id="daily-warning-limit"
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={warningLimitInput}
+                  onChange={(event) => setWarningLimitInput(event.target.value)}
+                  className="h-9 text-xs"
+                  placeholder="10"
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={savingWarningLimit}
+                onClick={() => void saveDailyWarningLimit()}
+                className="h-9 px-4 text-xs"
+              >
+                {savingWarningLimit ? "Saving…" : "Save Warning Limit"}
+              </Button>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              This setting does not block appointments—mothers and staff can still proceed if an appointment is needed.
+            </p>
+          </CardContent>
+        </Card>
+
         <Card className="rounded-md border-sidebar-border shadow-none ring-0">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <div>

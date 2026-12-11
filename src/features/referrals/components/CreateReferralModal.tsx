@@ -106,11 +106,13 @@ export function CreateReferralModal({ open, onOpenChange, mothers, facilities, o
   const matchingMothers = useMemo(() => {
     const query = motherSearchQuery.trim().toLowerCase()
     if (!query) return []
-    return mothers.filter((mother) => {
-      const name = getMotherFullName(mother).toLowerCase()
-      const serial = (mother.family_serial_no || "").toLowerCase()
-      return name.includes(query) || serial.includes(query)
-    })
+    return mothers
+      .filter((mother) => {
+        const name = getMotherFullName(mother).toLowerCase()
+        const serial = (mother.family_serial_no || "").toLowerCase()
+        return name.includes(query) || serial.includes(query)
+      })
+      .sort((a, b) => getMotherFullName(a).localeCompare(getMotherFullName(b), undefined, { sensitivity: "base" }))
   }, [mothers, motherSearchQuery])
 
   const close = () => {
@@ -361,9 +363,9 @@ export function CreateReferralModal({ open, onOpenChange, mothers, facilities, o
             <DialogFooter className="shrink-0 flex-row justify-between gap-2 px-5 pb-5 pt-3 sm:justify-between sm:px-6 md:pb-6">
               <div className="ml-auto flex w-full max-w-2xl items-center justify-between gap-3">
                 {step > 0 ? (
-                  <Button type="button" variant="outline" onClick={() => setStep((current) => Math.max(0, current - 1))} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Back</Button>
+                  <Button type="button" variant="outline" disabled={isSaving} onClick={() => setStep((current) => Math.max(0, current - 1))} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Back</Button>
                 ) : (
-                  <Button type="button" variant="outline" onClick={close} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Cancel</Button>
+                  <Button type="button" variant="outline" disabled={isSaving} onClick={close} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Cancel</Button>
                 )}
                 <Button type="submit" disabled={isSaving} className="h-9 min-w-28 rounded-md px-4 text-xs font-medium">{isSaving ? "Creating…" : step === steps.length - 1 ? <>Create Referral <Check className="size-3.5" /></> : "Continue"}</Button>
               </div>

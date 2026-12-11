@@ -23,6 +23,7 @@ import { isUserSuperAdmin } from "@/features/auth/components/RequireSuperAdminAu
 import { StaffAvatar } from "@/features/team/components/StaffAvatar"
 import { db } from "@/lib/db/silangDatabase"
 import { InstallMobileAppDialog } from "./InstallMobileAppDialog"
+import { formatFacilityRoleLabel } from "@/components/ui/role-context-badge"
 
 const navigationGroups = [
   {
@@ -67,9 +68,7 @@ export function AppSidebar() {
     ? [session.user.first_name, session.user.middle_name, session.user.last_name].filter(Boolean).join(" ")
     : "Staff member"
   const canSeeAdministration = ["admin", "systemadmin", "superadmin"].includes(session?.user.role?.toLowerCase().trim() ?? "")
-  const signedInRole = session?.user.role === "SystemAdmin" || session?.user.role === "Admin"
-    ? "Administrator"
-    : session?.user.role || "Healthcare staff"
+  const signedInRole = formatFacilityRoleLabel(session?.user.role, session?.facility?.type)
   const facilityName = session?.facility?.facility_name || (session?.user.facility_id ? "Loading facility…" : "No facility assigned")
   const facilityType = session?.facility?.type || (session?.user.facility_id ? "Facility profile" : "Facility not set")
 

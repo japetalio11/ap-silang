@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Checkbox } from "@/components/ui/checkbox"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { TableRowActions } from "@/components/ui/table-row-actions"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
@@ -18,6 +19,9 @@ import { MaternalRegistrationModal, type RegistrationValues } from "./MaternalRe
 import { ConnectMotherQrModal } from "./ConnectMotherQrModal"
 import { ExportMaternalRecordsModal, type MaternalExportOptions } from "./ExportMaternalRecordsModal"
 import {
+  ArrowDownAZ,
+  ArrowUpDown,
+  ArrowUpZA,
   Download,
   PlusCircle,
   QrCode,
@@ -75,6 +79,7 @@ export function MaternalRecordsPage() {
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState("all")
   const [search, setSearch] = useState("")
+  const [sortBy, setSortBy] = useState<"name-asc" | "name-desc" | "last-name-asc" | "risk-desc" | "edd-asc">("name-asc")
   const [selectedFilters, setSelectedFilters] = useState<Record<string, string[]>>({})
   const [isRegistrationOpen, setIsRegistrationOpen] = useState(false)
   const [isQrModalOpen, setIsQrModalOpen] = useState(false)
@@ -183,32 +188,65 @@ export function MaternalRecordsPage() {
     const address = user?.address ?? "—"
     const nextFollowUp = "—"
     const searchText = [name, record.family_serial_no, record.age, latestPregnancy?.gravida, latestPregnancy?.parity, aog, edd?.toLocaleDateString(), riskLabel, address, user?.phone_number].join(" ").toLowerCase()
-    return { record, name, latestPregnancy, latestVisit, lmp, edd, aog, riskLabel, pregnancyStatus, address, nextFollowUp, searchText }
+    const lastNameFirst = [user?.last_name, user?.first_name, user?.middle_name].filter(Boolean).join(" ") || name
+    return { record, name, lastNameFirst, latestPregnancy, latestVisit, lmp, edd, aog, riskLabel, pregnancyStatus, address, nextFollowUp, searchText }
   }), [records])
 
   const selectedRisks = selectedFilters["Risk Flag"] ?? []
   const selectedBarangays = selectedFilters.Barangay ?? []
   const selectedTrimesters = selectedFilters.Trimester ?? []
-  const filteredRows = viewRows.filter((row) => {
-    const matchesSearch = !search.trim() || row.searchText.includes(search.trim().toLowerCase())
-    const matchesRisk = selectedRisks.length === 0 || selectedRisks.includes("All") || selectedRisks.includes(row.riskLabel)
-    const barangay = row.address.toLowerCase()
-    const matchesBarangay = selectedBarangays.length === 0 || selectedBarangays.some((value) => barangay.includes(value.toLowerCase()))
-    const lmpDays = row.lmp ? Math.max(0, differenceInCalendarDays(new Date(), row.lmp)) : null
-    const trimester = lmpDays === null ? "" : lmpDays < 98 ? "1st Trimester" : lmpDays < 196 ? "2nd Trimester" : "3rd Trimester"
-    const matchesTrimester = selectedTrimesters.length === 0 || selectedTrimesters.includes(trimester) || selectedTrimesters.includes("Postpartum") && row.pregnancyStatus.includes("postpartum")
-    const matchesTab = activeTab === "all"
-      || activeTab === "active" && row.pregnancyStatus === "active"
-      || activeTab === "referred" && row.pregnancyStatus.includes("refer")
-      || activeTab === "postpartum" && (row.pregnancyStatus.includes("postpartum") || row.pregnancyStatus.includes("delivered"))
-    return matchesSearch && matchesRisk && matchesBarangay && matchesTrimester && matchesTab
-  })
+  const filteredRows = useMemo(() => {
+    const matched = viewRows.filter((row) => {
+      const matchesSearch = !search.trim() || row.searchText.includes(search.trim().toLowerCase())
+      const matchesRisk = selectedRisks.length === 0 || selectedRisks.includes("All") || selectedRisks.includes(row.riskLabel)
+      const barangay = row.address.toLowerCase()
+      const matchesBarangay = selectedBarangays.length === 0 || selectedBarangays.some((value) => barangay.includes(value.toLowerCase()))
+      const lmpDays = row.lmp ? Math.max(0, differenceInCalendarDays(new Date(), row.lmp)) : null
+      const trimester = lmpDays === null ? "" : lmpDays < 98 ? "1st Trimester" : lmpDays < 196 ? "2nd Trimester" : "3rd Trimester"
+      const matchesTrimester = selectedTrimesters.length === 0 || selectedTrimesters.includes(trimester) || selectedTrimesters.includes("Postpartum") && row.pregnancyStatus.includes("postpartum")
+      const matchesTab = activeTab === "all"
+        || activeTab === "active" && row.pregnancyStatus === "active"
+        || activeTab === "referred" && row.pregnancyStatus.includes("refer")
+        || activeTab === "postpartum" && (row.pregnancyStatus.includes("postpartum") || row.pregnancyStatus.includes("delivered"))
+      return matchesSearch && matchesRisk && matchesBarangay && matchesTrimester && matchesTab
+    })
+
+    const riskRank = (label: string) => {
+      const lower = label.toLowerCase()
+      if (lower.includes("high")) return 3
+      if (lower.includes("moderate")) return 2
+      if (lower.includes("low")) return 1
+      return 0
+    }
+
+    return [...matched].sort((a, b) => {
+      if (sortBy === "name-desc") {
+        return b.name.localeCompare(a.name, undefined, { sensitivity: "base" })
+      }
+      if (sortBy === "last-name-asc") {
+        return a.lastNameFirst.localeCompare(b.lastNameFirst, undefined, { sensitivity: "base" })
+      }
+      if (sortBy === "risk-desc") {
+        const diff = riskRank(b.riskLabel) - riskRank(a.riskLabel)
+        if (diff !== 0) return diff
+        return a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+      }
+      if (sortBy === "edd-asc") {
+        const timeA = a.edd && isValid(a.edd) ? a.edd.getTime() : Number.MAX_SAFE_INTEGER
+        const timeB = b.edd && isValid(b.edd) ? b.edd.getTime() : Number.MAX_SAFE_INTEGER
+        if (timeA !== timeB) return timeA - timeB
+        return a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+      }
+      return a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+    })
+  }, [viewRows, search, selectedRisks, selectedBarangays, selectedTrimesters, activeTab, sortBy])
   const pagedRows = filteredRows.slice((page - 1) * pageSize, page * pageSize)
-  const hasSearchOrFilter = Boolean(search.trim()) || hasActiveFilters
+  const hasSearchOrFilter = Boolean(search.trim()) || hasActiveFilters || sortBy !== "name-asc"
   const resetMotherView = () => {
     setSearch("")
     setSelectedFilters({})
     setActiveTab("all")
+    setSortBy("name-asc")
     setPage(1)
   }
 
@@ -443,6 +481,19 @@ export function MaternalRecordsPage() {
                 </PopoverContent>
               </Popover>
             ))}
+            <Select value={sortBy} onValueChange={(value) => { setSortBy(value as typeof sortBy); setPage(1) }}>
+              <SelectTrigger aria-label="Sort mothers" className="h-8 w-auto min-w-[155px] gap-1.5 border-sidebar-border text-xs">
+                <ArrowUpDown className="size-3.5 text-muted-foreground" />
+                <SelectValue placeholder="Sort order" />
+              </SelectTrigger>
+              <SelectContent align="start">
+                <SelectItem value="name-asc">Name (A–Z)</SelectItem>
+                <SelectItem value="last-name-asc">Last Name (A–Z)</SelectItem>
+                <SelectItem value="name-desc">Name (Z–A)</SelectItem>
+                <SelectItem value="risk-desc">Risk (High to Low)</SelectItem>
+                <SelectItem value="edd-asc">EDD (Soonest)</SelectItem>
+              </SelectContent>
+            </Select>
             {hasSearchOrFilter && (
               <Button
                 variant="ghost"
@@ -466,7 +517,25 @@ export function MaternalRecordsPage() {
                       const visibleIds = pagedRows.map((row) => row.record.mother_id)
                       return checked === true ? Array.from(new Set([...current, ...visibleIds])) : current.filter((id) => !visibleIds.includes(id))
                     })} className="border-sidebar-border" /></TableHead>
-                    <TableHead className="text-xs font-medium text-foreground">Patient Details</TableHead>
+                    <TableHead className="text-xs font-medium text-foreground">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSortBy((current) => (current === "name-asc" ? "name-desc" : "name-asc"))
+                          setPage(1)
+                        }}
+                        className="inline-flex items-center gap-1.5 text-left font-medium text-foreground hover:text-primary"
+                      >
+                        <span>Patient Details</span>
+                        {sortBy === "name-desc" ? (
+                          <ArrowUpZA className="size-3.5 text-primary" />
+                        ) : sortBy === "name-asc" || sortBy === "last-name-asc" ? (
+                          <ArrowDownAZ className="size-3.5 text-primary" />
+                        ) : (
+                          <ArrowUpDown className="size-3.5 text-muted-foreground" />
+                        )}
+                      </button>
+                    </TableHead>
                     <TableHead className="text-xs font-medium text-foreground">Obstetric Info</TableHead>
                     <TableHead className="text-xs font-medium text-foreground">AOG &amp; EDD</TableHead>
                     <TableHead className="text-xs font-medium text-foreground">Risk Status</TableHead>

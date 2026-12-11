@@ -29,10 +29,28 @@ export type AppointmentRecord = {
   appointment_type?: string | null
   reason?: string | null
   status?: string | null
+  queue_number?: number | null
+  slot_queue_number?: number | null
+  slot_total?: number | null
+  daily_total?: number | null
+  daily_warning_limit?: number | null
   version?: number
   user?: { user_id?: string; first_name?: string; middle_name?: string; last_name?: string; phone_number?: string }
-  facility?: { facility_id?: string; facility_name?: string; address?: string; city?: string }
+  facility?: { facility_id?: string; facility_name?: string; address?: string; city?: string; daily_appointment_warning_limit?: number | null }
   sync_status?: string
+}
+
+export type DailyAppointmentStatus = {
+  facility_id: string
+  facility_name?: string | null
+  date: string
+  total_scheduled_today: number
+  warning_limit: number
+  is_warning_reached: boolean
+  next_queue_number: number
+  time_slot?: string | null
+  time_slot_count: number
+  next_slot_queue_number?: number | null
 }
 
 function mapLocalAppointments(list: LocalAppointment[]): AppointmentRecord[] {
@@ -46,6 +64,11 @@ function mapLocalAppointments(list: LocalAppointment[]): AppointmentRecord[] {
     appointment_type: a.appointment_type,
     reason: a.reason,
     status: a.status,
+    queue_number: a.queue_number ?? null,
+    slot_queue_number: a.slot_queue_number ?? null,
+    slot_total: a.slot_total ?? null,
+    daily_total: a.daily_total ?? null,
+    daily_warning_limit: a.daily_warning_limit ?? null,
     version: a.version,
     user: a.user,
     facility: a.facility,
@@ -153,6 +176,69 @@ export function appointmentToEvent(appointment: AppointmentRecord): AppEvent {
     start,
     end,
     allDay: false,
+    queueNumber: appointment.queue_number ?? null,
+    slotQueueNumber: appointment.slot_queue_number ?? null,
+    slotTotal: appointment.slot_total ?? null,
+    dailyTotal: appointment.daily_total ?? null,
+    dailyWarningLimit: appointment.daily_warning_limit ?? null,
+  }
+}
+
+export async function getDailyAppointmentStatus(
+  token: string | undefined,
+  params: { facilityId?: string | null; date: string; time?: string }
+): Promise<DailyAppointmentStatus> {
+  const facilityId = params.facilityId || getActiveFacilityId() || ""
+  let cachedLimit = 10
+  if (typeof window !== "undefined") {
+    try {
+      const rawFacility = window.localStorage.getItem("silang.facility.profile")
+      if (rawFacility) {
+        const parsed = JSON.parse(rawFacility)
+        if (parsed?.daily_appointment_warning_limit) {
+          cachedLimit = Number(parsed.daily_appointment_warning_limit) || 10
+        }
+      }
+    } catch {}
+  }
+
+  const computeLocalFallback = async (): Promise<DailyAppointmentStatus> => {
+    const allLocal = await db.appointments.toArray().catch(() => [])
+    const activeForDay = filterFacilityAppointments(allLocal).filter((item) => {
+      const itemDate = String(item.appointment_date || "").slice(0, 10)
+      const status = String(item.status || "scheduled").toLowerCase()
+      return itemDate === params.date && !["cancelled", "canceled", "rejected"].includes(status)
+    })
+    const timeNorm = (params.time || "").trim().slice(0, 5)
+    const slotCount = timeNorm
+      ? activeForDay.filter((item) => String(item.appointment_time || "").trim().startsWith(timeNorm)).length
+      : 0
+    return {
+      facility_id: facilityId,
+      date: params.date,
+      total_scheduled_today: activeForDay.length,
+      warning_limit: cachedLimit,
+      is_warning_reached: activeForDay.length >= cachedLimit,
+      next_queue_number: activeForDay.length + 1,
+      time_slot: params.time || null,
+      time_slot_count: slotCount,
+      next_slot_queue_number: params.time ? slotCount + 1 : null,
+    }
+  }
+
+  if (!token || !facilityId || (typeof navigator !== "undefined" && !navigator.onLine)) {
+    return computeLocalFallback()
+  }
+
+  try {
+    const query = new URLSearchParams({
+      facility_id: facilityId,
+      date: params.date,
+      ...(params.time ? { time: params.time } : {}),
+    })
+    return await apiRequest<DailyAppointmentStatus>(`/appointment/daily-status?${query.toString()}`, { token })
+  } catch {
+    return computeLocalFallback()
   }
 }
 
