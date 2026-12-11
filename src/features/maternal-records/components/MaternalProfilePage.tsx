@@ -112,6 +112,7 @@ import { ChangeStaffDialog, ConfirmRiskOverridePasswordDialog, EhrExportDialog, 
 import { EditMaternalProfileDialog, NewPregnancyDialog, type RegistrationValues } from "./MaternalRegistrationModal"
 import { MaternalAvatar } from "./MaternalAvatar"
 import { UploadAvatarDialog } from "./UploadAvatarDialog"
+import { SelfMonitoringTab } from "./SelfMonitoringTab"
 import { evaluateLocalVisitRisk } from "@/lib/cdss/cdssEngine"
 
 const riskStyles = {
@@ -479,6 +480,8 @@ export function MaternalProfilePage() {
   const [visitToDelete, setVisitToDelete] = useState<MaternalPrenatalVisit | null>(null)
   const [labFileToDelete, setLabFileToDelete] = useState<string | null>(null)
   const [historyTab, setHistoryTab] = useState("appointments")
+  const [selfMonitoringCount, setSelfMonitoringCount] = useState<number | null>(null)
+  const [selfMonitoringRefreshTick, setSelfMonitoringRefreshTick] = useState(0)
   const [deliverySearch, setDeliverySearch] = useState("")
   const [deliveryFilters, setDeliveryFilters] = useState<string[]>([])
   const [appointmentSearch, setAppointmentSearch] = useState("")
@@ -615,6 +618,9 @@ export function MaternalProfilePage() {
   }, [isReferralOpen])
 
   const refreshHistoryTable = async (tab = historyTab) => {
+    if (tab === "self-monitoring") {
+      setSelfMonitoringRefreshTick((tick) => tick + 1)
+    }
     if (!session?.token || !motherId) throw new Error("Sign in again to refresh records.")
     const { result } = await getMaternalProfile(session.token, motherId)
     const pregnancies = result.pregnancies ?? []
@@ -1489,6 +1495,7 @@ export function MaternalProfilePage() {
               <div className="sticky top-0 z-20 flex w-full min-w-0 flex-col gap-2 bg-background py-2 dark:bg-black sm:flex-row sm:items-center sm:justify-between">
                 <TabsList className="h-9 w-max max-w-full justify-start gap-1 overflow-x-auto">
                   <TabsTrigger value="appointments" className="h-full flex-initial px-3 text-xs">Appointments ({appointmentEntries.length})</TabsTrigger>
+                  <TabsTrigger value="self-monitoring" className="h-full flex-initial px-3 text-xs">Self-Monitoring{selfMonitoringCount !== null ? ` (${selfMonitoringCount})` : ""}</TabsTrigger>
                   <TabsTrigger value="deliveries" className="h-full flex-initial px-3 text-xs">Deliveries ({deliveryEntries.length})</TabsTrigger>
                   <TabsTrigger value="pregnancies" className="h-full flex-initial px-3 text-xs">Pregnancies ({pregnancyRowsState.length})</TabsTrigger>
                   <TabsTrigger value="ehr" className="h-full flex-initial px-3 text-xs">Health Records ({laboratoryRowsState.length})</TabsTrigger>
@@ -1497,7 +1504,7 @@ export function MaternalProfilePage() {
                 <TooltipProvider>
                     <div className="ml-auto flex shrink-0 items-center gap-2">
                     <Button variant="outline" size="icon" aria-label="Export clinical record" title="Export clinical record" onClick={() => setIsEhrExportOpen(true)} className="size-8 shrink-0 border-sidebar-border"><Download className="size-3.5" /></Button>
-                    <Tooltip><TooltipTrigger asChild><RefreshButton label={`Refresh ${{ appointments: "appointments", deliveries: "deliveries", pregnancies: "pregnancies", ehr: "health records", prescriptions: "prescriptions" }[historyTab] ?? "clinical history"}`} onRefresh={() => refreshHistoryTable()} /></TooltipTrigger><TooltipContent>Refresh</TooltipContent></Tooltip>
+                    <Tooltip><TooltipTrigger asChild><RefreshButton label={`Refresh ${{ appointments: "appointments", "self-monitoring": "self-monitoring logs", deliveries: "deliveries", pregnancies: "pregnancies", ehr: "health records", prescriptions: "prescriptions" }[historyTab] ?? "clinical history"}`} onRefresh={() => refreshHistoryTable()} /></TooltipTrigger><TooltipContent>Refresh</TooltipContent></Tooltip>
                     {!isSuperAdminView && (
                       <>
                         {historyTab === "deliveries" && <Button onClick={() => setIsDeliveryDialogOpen(true)} className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"><Baby className="size-3.5" />Record Delivery</Button>}
@@ -1510,6 +1517,14 @@ export function MaternalProfilePage() {
                   </div>
                 </TooltipProvider>
               </div>
+              <TabsContent value="self-monitoring" className="mt-3 flex w-full min-w-0 flex-col gap-3">
+                <SelfMonitoringTab
+                  token={session?.token}
+                  motherId={maternalRecord.mother_id}
+                  refreshTrigger={selfMonitoringRefreshTick}
+                  onCountChange={setSelfMonitoringCount}
+                />
+              </TabsContent>
               <TabsContent value="deliveries" className="mt-3 flex w-full min-w-0 flex-col gap-3">
                 <div className="sticky top-16 z-10 flex w-full flex-nowrap items-center gap-2 overflow-x-auto bg-background py-2 dark:bg-black">
                   <ToolbarSearch placeholder="Search by delivery date or attendant..." value={deliverySearch} onChange={setDeliverySearch} />
