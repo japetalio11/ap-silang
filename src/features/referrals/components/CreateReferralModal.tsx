@@ -363,9 +363,9 @@ export function CreateReferralModal({ open, onOpenChange, mothers, facilities, o
             <DialogFooter className="shrink-0 flex-row justify-between gap-2 px-5 pb-5 pt-3 sm:justify-between sm:px-6 md:pb-6">
               <div className="ml-auto flex w-full max-w-2xl items-center justify-between gap-3">
                 {step > 0 ? (
-                  <Button type="button" variant="outline" onClick={() => setStep((current) => Math.max(0, current - 1))} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Back</Button>
+                  <Button type="button" variant="outline" disabled={isSaving} onClick={() => setStep((current) => Math.max(0, current - 1))} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Back</Button>
                 ) : (
-                  <Button type="button" variant="outline" onClick={close} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Cancel</Button>
+                  <Button type="button" variant="outline" disabled={isSaving} onClick={close} className="h-9 min-w-24 rounded-md px-4 text-xs font-medium">Cancel</Button>
                 )}
                 <Button type="submit" disabled={isSaving} className="h-9 min-w-28 rounded-md px-4 text-xs font-medium">{isSaving ? "Creating…" : step === steps.length - 1 ? <>Create Referral <Check className="size-3.5" /></> : "Continue"}</Button>
               </div>

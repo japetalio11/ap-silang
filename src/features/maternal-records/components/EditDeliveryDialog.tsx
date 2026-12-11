@@ -4,7 +4,7 @@ import { Baby, CalendarDays, ClipboardList, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { DateInput } from "@/components/ui/date-input"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -538,7 +538,7 @@ export function EditDeliveryDialog({
               </div>
             </div>
 
-            <div className="shrink-0 px-5 pb-5 pt-3 sm:px-6 md:pb-6">
+            <DialogFooter className="shrink-0 flex-row justify-between gap-2 sm:justify-between px-5 pb-5 pt-3 sm:px-6 md:pb-6">
               <div className="ml-auto flex w-full max-w-2xl items-center justify-between gap-3">
                 <Button
                   type="button"
@@ -560,7 +560,7 @@ export function EditDeliveryDialog({
                       className="h-9 rounded-md px-4 text-xs font-medium"
                       disabled={isSaving}
                     >
-                      Newborns →
+                      Continue
                     </Button>
                   )}
                   <Button
@@ -572,7 +572,7 @@ export function EditDeliveryDialog({
                   </Button>
                 </div>
               </div>
-            </div>
+            </DialogFooter>
           </form>
         </section>
       </DialogContent>
